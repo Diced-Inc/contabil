@@ -25,6 +25,7 @@ const selectCls =
   "h-9 cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 const ORIGENS = { regra: "Regra", transferencia: "Transferência", ia: "IA", sem: "Sem sugestão" } as const;
 const str = (s: unknown) => (typeof s === "string" ? s.trim() : "");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VER = ["pendentes", "ignoradas", "conciliadas", "transferencias"] as const;
 type Ver = (typeof VER)[number];
 const fimDoMes = (d: string) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).toISOString().slice(0, 10);
@@ -39,18 +40,32 @@ async function Conciliacao({ params, searchParams }: PageProps<"/e/[id]/concilia
   const f = {
     conta: str(sp.conta), de: isoData(sp.de) ?? "", ate: isoData(sp.ate) ?? "", q: str(sp.q).toLowerCase(),
     origem: str(sp.origem) in ORIGENS ? (str(sp.origem) as keyof typeof ORIGENS) : "",
+    cc: UUID.test(str(sp.cc)) ? str(sp.cc) : "",
   };
   if (ver === "conciliadas" && !f.de && !f.ate) {
     f.de = primeiroDiaDoMes(hoje());
     f.ate = fimDoMes(hoje());
   }
-  const [pendentes, ignoradas, nConciliadas, bancos, semPar] = await Promise.all([
+  const [pendentes, ignoradas, nConciliadas, bancos, semPar, analiticas] = await Promise.all([
     listarTransacoes(id, "pendente"),
     listarTransacoes(id, "ignorada"),
     contarConciliadas(id, f),
     listarContasBancarias(id),
     listarTransferenciasSemPar(id),
+    listarContasAnaliticas(id),
   ]);
+  // Pendentes: só as contas que aparecem nas sugestões (com quantas); conciliadas: o plano inteiro.
+  const sugeridas = new Map<string, { codigo: string; nome: string; n: number }>();
+  for (const t of pendentes) {
+    if (!t.sugestaoContaId || !t.sugestaoCodigo) continue;
+    const c = sugeridas.get(t.sugestaoContaId) ?? { codigo: t.sugestaoCodigo, nome: t.sugestaoNome ?? "", n: 0 };
+    c.n++;
+    sugeridas.set(t.sugestaoContaId, c);
+  }
+  const opcoesConta =
+    ver === "pendentes"
+      ? [...sugeridas].sort((a, b) => a[1].codigo.localeCompare(b[1].codigo)).map(([cid, c]) => ({ id: cid, rotulo: `${c.codigo} ${c.nome} (${c.n})` }))
+      : analiticas.map((c) => ({ id: c.id, rotulo: `${c.codigo} ${c.nome}` }));
   // ponytail: filtro em memória; levar para o SQL se a fila passar de alguns milhares
   const filtrar = (ts: typeof pendentes) =>
     ts.filter(
@@ -59,12 +74,13 @@ async function Conciliacao({ params, searchParams }: PageProps<"/e/[id]/concilia
         (!f.de || t.data >= f.de) &&
         (!f.ate || t.data <= f.ate) &&
         (!f.q || t.memo.toLowerCase().includes(f.q)) &&
-        (!f.origem || (f.origem === "sem" ? !t.sugestaoOrigem : t.sugestaoOrigem === f.origem)),
+        (!f.origem || (f.origem === "sem" ? !t.sugestaoOrigem : t.sugestaoOrigem === f.origem)) &&
+        (!f.cc || t.sugestaoContaId === f.cc),
     );
   const filtrarSemPar = (ts: SemParLinha[]) =>
     ts.filter((t) => (!f.conta || t.contaBancariaId === f.conta) && (!f.de || t.data >= f.de) && (!f.ate || t.data <= f.ate)
       && (!f.q || t.memo.toLowerCase().includes(f.q)));
-  const filtrando = !!(f.conta || f.de || f.ate || f.q || f.origem);
+  const filtrando = !!(f.conta || f.de || f.ate || f.q || f.origem || f.cc);
   const importar = <ImportarOfxDialog empresaId={id} contas={bancos} />;
   const aba = (v: Ver, rotulo: string, n: number) => (
     <Link
@@ -119,6 +135,16 @@ async function Conciliacao({ params, searchParams }: PageProps<"/e/[id]/concilia
                 <option value="">Todas</option>
                 {Object.entries(ORIGENS).map(([k, v]) => (
                   <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </FilterField>
+          )}
+          {(ver === "pendentes" || ver === "conciliadas") && (
+            <FilterField label={ver === "pendentes" ? "Conta sugerida" : "Contrapartida"} className="min-w-48">
+              <select name="cc" defaultValue={f.cc} className={selectCls}>
+                <option value="">Todas</option>
+                {opcoesConta.map((c) => (
+                  <option key={c.id} value={c.id}>{c.rotulo}</option>
                 ))}
               </select>
             </FilterField>
@@ -232,7 +258,7 @@ async function ListaTransferencias({ empresaId, ate, semPar, pendentes, suspeita
 
 async function ListaConciliadas({ empresaId, filtros, vazio }: {
   empresaId: string;
-  filtros: { conta: string; de: string; ate: string; q: string };
+  filtros: { conta: string; de: string; ate: string; q: string; cc: string };
   vazio: ReactNode;
 }) {
   await connection();

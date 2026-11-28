@@ -96,13 +96,15 @@ export async function transacaoDoLancamento(lancamentoId: string) {
 
 const conciliada = inArray(transacoesBancarias.status, ["classificada", "transferencia"]);
 
-type FiltroConciliadas = { conta: string; de: string; ate: string; q: string };
+type FiltroConciliadas = { conta: string; de: string; ate: string; q: string; cc: string };
 const filtroConciliadas = (empresaId: string, f: FiltroConciliadas) => and(
   eq(contasBancarias.empresaId, empresaId), conciliada,
   f.conta ? eq(transacoesBancarias.contaBancariaId, f.conta) : undefined,
   f.de ? gte(transacoesBancarias.data, f.de) : undefined,
   f.ate ? lte(transacoesBancarias.data, f.ate) : undefined,
   f.q ? ilike(transacoesBancarias.memo, `%${escapeLike(f.q)}%`) : undefined,
+  // contrapartida: alguma partida do lançamento na conta escolhida
+  f.cc ? sql`exists (select 1 from partidas p where p.lancamento_id = ${transacoesBancarias.lancamentoId} and p.conta_id = ${f.cc})` : undefined,
 );
 
 /** Mesmo filtro da lista (`listarConciliadas`). */
