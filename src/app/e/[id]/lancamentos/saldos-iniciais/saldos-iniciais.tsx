@@ -1,23 +1,25 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { CalendarX2, CircleAlert, FileUp, Landmark, Plus, Save, TriangleAlert } from "lucide-react";
+import { CalendarX2, CircleAlert, FileUp, History, Landmark, Plus, Save, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { criarContaAberturaAction, salvarAberturaAction } from "@/actions/abertura";
+import { lerAnteriorAction } from "@/actions/anteriores";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { casarCsv, lerCsvAbertura, patrimonial, saldoExtratoNaData, type ContaAbertura, type Pendente } from "@/lib/abertura";
+import { casarCsv, lerCsvAbertura, patrimonial, saldoExtratoNaData, type ContaAbertura, type LinhaCsv, type Pendente } from "@/lib/abertura";
 import type { ExtratoAbertura } from "@/lib/abertura-registro";
 import { decodificar } from "@/lib/csv";
 import { compararCodigo } from "@/lib/relatorios/hierarquia";
 import { cents, fmtCompetencia, fmtData, fmtSaldoDC, fmtValor, fromCents, parseValorBR, primeiroDiaDoMes, valorParaInput } from "@/lib/format";
+import { TIPOS_ANTERIOR, type TipoAnterior } from "@/lib/relatorios-anteriores";
 
 const alertaCls = "border-warning/25 bg-warning-soft text-warning *:data-[slot=alert-description]:text-warning/90";
 const selectCls =
@@ -28,7 +30,9 @@ type Valores = Record<string, { d: string; c: string }>;
 const c = (s?: string) => cents(parseValorBR(s ?? "") || 0) || 0;
 const doSaldo = (s: number) => (s > 0 ? { d: valorParaInput(fromCents(s)), c: "" } : { d: "", c: valorParaInput(fromCents(-s)) });
 
-export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inicial, primeiroMovimento, extratos, fechados }: {
+type Anterior = { id: string; nome: string; tipo: TipoAnterior; exercicio: number };
+
+export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inicial, primeiroMovimento, extratos, fechados, anteriores, anteriorInicial }: {
   empresaId: string;
   contas: ContaAbertura[];
   atual: { id: string; numero: number; data: string } | null;
@@ -36,8 +40,13 @@ export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inici
   primeiroMovimento: string | null;
   extratos: Pick<ExtratoAbertura, "id" | "nome" | "contaContabilId" | "ref" | "dias">[];
   fechados: string[];
+  /** Balanços/Balancetes do contador anterior (Relatórios anteriores) que dá para ler como saldos. */
+  anteriores: Anterior[];
+  anteriorInicial: string | null;
 }) {
   const router = useRouter();
+  const [anteriorId, setAnteriorId] = useState(anteriorInicial ?? anteriores[0]?.id ?? "");
+  const [lendo, setLendo] = useState(false);
   const [pendente, iniciar] = useTransition();
   const [contas, setContas] = useState(contasIniciais);
   const [data, setData] = useState(inicial.data);
@@ -68,15 +77,45 @@ export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inici
   const mudar = (id: string, lado: "d" | "c", v: string) =>
     setValores((vs) => ({ ...vs, [id]: lado === "d" ? { d: v, c: v ? "" : vs[id]?.c ?? "" } : { c: v, d: v ? "" : vs[id]?.d ?? "" } }));
 
+  /** Mesma revisão para o CSV e para o relatório anterior: casa com o plano e substitui a grade. */
+  function aplicar(linhas: LinhaCsv[], arquivo: string, ignoradas = 0) {
+    const r = casarCsv(linhas, contas);
+    setValores(Object.fromEntries([...r.saldos].filter(([, s]) => s).map(([id, s]) => [id, doSaldo(s)])));
+    setCsv({ arquivo, casadas: r.saldos.size, ignoradas: r.ignoradas + ignoradas, pendentes: r.pendentes });
+    setConfirmar(null);
+  }
+
   async function importar(f: File) {
     try {
       const { texto } = decodificar(new Uint8Array(await f.arrayBuffer()));
-      const r = casarCsv(lerCsvAbertura(texto), contas);
-      setValores(Object.fromEntries([...r.saldos].filter(([, s]) => s).map(([id, s]) => [id, doSaldo(s)])));
-      setCsv({ arquivo: f.name, casadas: r.saldos.size, ignoradas: r.ignoradas, pendentes: r.pendentes });
-      setConfirmar(null);
+      aplicar(lerCsvAbertura(texto), f.name);
     } catch (e) {
       toast.error((e as Error).message);
+    }
+  }
+
+  // veio de Relatórios anteriores ("Usar como saldos iniciais"): já lê o escolhido
+  const autoLeitura = useRef(false);
+  useEffect(() => {
+    if (!anteriorInicial || autoLeitura.current) return;
+    autoLeitura.current = true;
+    void lerAnterior(anteriorInicial);
+  });
+
+  async function lerAnterior(id = anteriorId) {
+    const doc = anteriores.find((a) => a.id === id);
+    if (!doc || lendo) return;
+    setLendo(true);
+    try {
+      const r = await lerAnteriorAction(empresaId, doc.id);
+      if ("erro" in r) return void toast.error(r.erro);
+      aplicar(r.linhas, `${TIPOS_ANTERIOR[doc.tipo]} ${doc.exercicio} (${doc.nome})`, r.ignoradas);
+      setData(r.data);
+      toast.success(`Saldos lidos ${r.fonte === "ia" ? "pela IA" : "da planilha"}: confira a revisão e a grade antes de salvar.`);
+    } catch {
+      toast.error("Não foi possível ler o relatório. Tente de novo.");
+    } finally {
+      setLendo(false);
     }
   }
 
@@ -115,6 +154,20 @@ export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inici
             casa pelo código e depois pelo nome, e substitui os valores da grade.
           </p>
         </div>
+        {anteriores.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet/20 bg-violet-soft px-3 py-2.5">
+            <History className="size-4 text-violet" />
+            <span className="text-sm font-medium">Relatório do contador anterior</span>
+            <select aria-label="Relatório anterior" value={anteriorId} onChange={(e) => setAnteriorId(e.target.value)} className={cn(selectCls, "max-w-80")}>
+              {anteriores.map((a) => <option key={a.id} value={a.id}>{TIPOS_ANTERIOR[a.tipo]} {a.exercicio} · {a.nome}</option>)}
+            </select>
+            <Button type="button" size="sm" variant="outline" disabled={lendo || !anteriorId} onClick={() => lerAnterior()}>
+              <FileUp />
+              {lendo ? "Lendo..." : "Ler saldos"}
+            </Button>
+            <span className="text-xs text-muted-foreground">PDF e imagem são lidos pela IA (até 1 min). Nada é lançado antes de Salvar.</span>
+          </div>
+        )}
         {atual && (
           <p className="text-sm text-muted-foreground">
             Saldos iniciais atuais no{" "}

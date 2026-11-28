@@ -26,6 +26,7 @@ async function Dre({ params, searchParams }: PageProps<"/e/[id]/relatorios/dre">
       empresa={empresa}
       periodoLabel={periodo(de, ate)}
       dataAssinatura={ate}
+      periodo={{ de, ate }}
       filtros={<DataRange path={`/e/${id}/relatorios/dre`} sp={sp} de={de} ate={ate} />}
     >
       <Table className="text-[13px]">

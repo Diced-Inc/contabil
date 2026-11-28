@@ -141,6 +141,7 @@ async function Razao({ params, searchParams }: PageProps<"/e/[id]/relatorios/raz
       empresa={empresa}
       periodoLabel={periodo}
       dataAssinatura={ate}
+      periodo={{ de, ate }}
       filtros={
         <Filtros key={JSON.stringify(f)} path={`/e/${id}/relatorios/razao`} contas={contas} mesAtual={hoje()} inicial={f} />
       }

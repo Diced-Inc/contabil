@@ -38,33 +38,47 @@ export function partidasAbertura(saldos: SaldoConta[], diferenca?: { lucrosId: s
 
 export type LinhaCsv = { linha: number; codigo: string; nome: string; saldo: number; natureza: "D" | "C" | null };
 
-const COLUNAS = {
-  codigo: /^(cod|classifica)/,
-  nome: /^(nome|descri|conta)/,
-  saldo: /^(saldo|valor)/,
-  natureza: /^(nat|d\/?c$|tipo)/,
-} as const;
+const NATUREZA = /^(nat|d\/?c$|tipo)/;
+
+/**
+ * Colunas de um cabeçalho, ou null se não for um. Balancete exportado de outro sistema costuma ter "Código" (reduzido)
+ * e "Classificação" (o código hierárquico), e "Saldo anterior" antes de "Saldo atual": vale a classificação e o saldo
+ * atual/final; a natureza é a coluna D/C logo depois do saldo escolhido, se houver.
+ */
+function colunas(cab: string[]) {
+  const col = (re: RegExp, fora: (c: string) => boolean = () => false, menos = -1) =>
+    cab.findIndex((c, i) => i !== menos && re.test(c) && !fora(c));
+  const classif = col(/^classifica/);
+  const codigo = classif >= 0 ? classif : col(/^cod/);
+  const nome = col(/^(nome|descri|conta)/, () => false, codigo);
+  const atual = col(/^saldo (atual|final)/);
+  const saldo = atual >= 0 ? atual : col(/^(saldo|valor)/, (c) => /anterior|inicial/.test(c));
+  if (saldo < 0 || (codigo < 0 && nome < 0)) return null;
+  const natureza = NATUREZA.test(cab[saldo + 1] ?? "") ? saldo + 1 : col(NATUREZA);
+  return { codigo, nome, saldo, natureza };
+}
 
 /** "D", "Devedor(a)" → D; "C", "Credor(a)" → C. */
 const lado = (s: string): "D" | "C" | null => (/^d/i.test(s.trim()) ? "D" : /^c/i.test(s.trim()) ? "C" : null);
 
 /**
- * CSV do balancete com cabeçalho: código e/ou nome, saldo e natureza (D/C, opcional). Separador ; , ou tab. Saldo pode
- * vir com o lado no fim ("1.234,56 D"). Linhas sem saldo ou com saldo zero são puladas.
+ * CSV do balancete com cabeçalho: código e/ou nome, saldo e natureza (D/C, opcional). Separador ; , ou tab. O cabeçalho
+ * é a primeira linha (entre as 30 primeiras) que tem as colunas: linhas de título antes dele (empresa, período) são
+ * puladas. Saldo pode vir com o lado no fim ("1.234,56 D"). Linhas sem saldo ou com saldo zero são puladas.
  */
 export function lerCsvAbertura(texto: string): LinhaCsv[] {
   const linhas = texto.replace(/^\uFEFF/, "").split(/\r?\n/);
-  const i0 = linhas.findIndex((l) => l.trim());
-  if (i0 < 0) throw new Error("Arquivo vazio");
-  const sep = [";", "\t", ","].find((s) => linhas[i0].includes(s)) ?? ";";
-  const cab = dividir(linhas[i0], sep).map(norm);
-  const col = (re: RegExp, menos = -1) => cab.findIndex((c, i) => i !== menos && re.test(c));
-  const codigo = col(COLUNAS.codigo);
-  const nome = col(COLUNAS.nome, codigo);
-  const saldo = col(COLUNAS.saldo);
-  const natureza = col(COLUNAS.natureza);
-  if (saldo < 0 || (codigo < 0 && nome < 0))
-    throw new Error("Cabeçalho não reconhecido: use as colunas codigo (ou nome), saldo e natureza (D/C)");
+  if (!linhas.some((l) => l.trim())) throw new Error("Arquivo vazio");
+  let achado: { i0: number; sep: string; c: NonNullable<ReturnType<typeof colunas>> } | null = null;
+  for (let i = 0; i < Math.min(linhas.length, 30) && !achado; i++) {
+    if (!linhas[i].trim()) continue;
+    for (const sep of [";", "\t", ","]) {
+      const c = linhas[i].includes(sep) ? colunas(dividir(linhas[i], sep).map(norm)) : null;
+      if (c) { achado = { i0: i, sep, c }; break; }
+    }
+  }
+  if (!achado) throw new Error("Cabeçalho não reconhecido: use as colunas codigo (ou nome), saldo e natureza (D/C)");
+  const { i0, sep, c: { codigo, nome, saldo, natureza } } = achado;
   const out: LinhaCsv[] = [];
   linhas.forEach((l, i) => {
     if (i <= i0 || !l.trim()) return;

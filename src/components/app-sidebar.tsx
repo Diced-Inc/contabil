@@ -19,6 +19,7 @@ const RELATORIOS = [
   ["dre", "DRE"],
   ["diario", "Livro diário"],
   ["razao", "Razão"],
+  ["anteriores", "Anteriores (outro contador)"],
 ] as const;
 
 type Item = [string, string, LucideIcon];

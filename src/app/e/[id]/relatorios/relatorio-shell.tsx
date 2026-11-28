@@ -3,6 +3,8 @@ import { PageHeader } from "@/components/page-header";
 import { logoDaEmpresa } from "@/supabase/server";
 import { fmtCnpj, fmtCpf, fmtDataExtenso, fmtValor, PORTES, REGIMES } from "@/lib/format";
 import { ContaDetalheProvider } from "./conta-detalhe";
+import { ListaAnteriores } from "./anteriores/lista";
+import { anterioresSemMovimento } from "./anteriores/queries";
 import { Imprimir } from "./imprimir";
 
 type Empresa = {
@@ -69,7 +71,7 @@ function Assinaturas({ empresa, data }: { empresa: Empresa; data: string }) {
 }
 
 /** Página de relatório: título + Imprimir, filtros, e a "folha" com cabeçalho de demonstração e assinaturas. Renderizar dentro do Suspense. */
-export async function RelatorioShell({ titulo, empresa, periodoLabel, dataAssinatura, filtros, provisorio, children }: {
+export async function RelatorioShell({ titulo, empresa, periodoLabel, dataAssinatura, filtros, provisorio: provisorioDoSistema, periodo, children }: {
   titulo: string;
   /** Marca a folha como PROVISÓRIO (ex.: balanço de exercício ainda não apurado). */
   provisorio?: string;
@@ -78,9 +80,16 @@ export async function RelatorioShell({ titulo, empresa, periodoLabel, dataAssina
   /** Fim do período, "YYYY-MM-DD": data do local/data acima das assinaturas. */
   dataAssinatura: string;
   filtros?: ReactNode;
+  /** Período do relatório: sem lançamento nele e com relatórios do contador anterior, mostra esses no lugar. */
+  periodo?: { de: string; ate: string };
   children: ReactNode;
 }) {
-  const logoUrl = await logoDaEmpresa(empresa);
+  const [logoUrl, anteriores] = await Promise.all([
+    logoDaEmpresa(empresa),
+    periodo ? anterioresSemMovimento(empresa.id, periodo.de, periodo.ate) : [],
+  ]);
+  const deOutro = anteriores.length > 0;
+  const provisorio = deOutro ? undefined : provisorioDoSistema;
   return (
     <div className="print:p-0">
       <PageHeader className="no-print" title={titulo} description={`${empresa.razaoSocial} · ${periodoLabel}`} actions={<Imprimir />} />
@@ -125,10 +134,18 @@ export async function RelatorioShell({ titulo, empresa, periodoLabel, dataAssina
             <dd className="mt-0.5">Emitido em {emitidoEm()}</dd>
           </dl>
         </header>
-        <div className="px-4 pt-2 pb-6 print:px-0">
-          <ContaDetalheProvider empresaId={empresa.id}>{children}</ContaDetalheProvider>
-        </div>
-        <Assinaturas empresa={empresa} data={dataAssinatura} />
+        {deOutro ? (
+          <div className="px-8 pt-5 pb-8 print:px-0">
+            <ListaAnteriores empresaId={empresa.id} docs={anteriores} />
+          </div>
+        ) : (
+          <>
+            <div className="px-4 pt-2 pb-6 print:px-0">
+              <ContaDetalheProvider empresaId={empresa.id}>{children}</ContaDetalheProvider>
+            </div>
+            <Assinaturas empresa={empresa} data={dataAssinatura} />
+          </>
+        )}
       </article>
     </div>
   );

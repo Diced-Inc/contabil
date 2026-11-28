@@ -25,6 +25,7 @@ async function Balancete({ params, searchParams }: PageProps<"/e/[id]/relatorios
       empresa={empresa}
       periodoLabel={`${fmtData(de)} a ${fmtData(ate)}`}
       dataAssinatura={ate}
+      periodo={{ de, ate }}
       filtros={<DataRange path={`/e/${id}/relatorios/balancete`} sp={sp} de={de} ate={ate} />}
     >
       {linhas.length === 0 ? (

@@ -34,6 +34,7 @@ async function Balanco({ params, searchParams }: PageProps<"/e/[id]/relatorios/b
       empresa={empresa}
       periodoLabel={`31/12/${ano} e 31/12/${ano - 1}`}
       dataAssinatura={`${ano}-12-31`}
+      periodo={{ de: `${ano}-01-01`, ate: `${ano}-12-31` }}
       provisorio={estado.apurados.has(ano) ? undefined : `Exercício ${ano} não apurado: o balanço definitivo sai depois da apuração do resultado.`}
       filtros={
         <div className="flex items-center gap-3">
