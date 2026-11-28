@@ -156,6 +156,12 @@ export async function registrarEnvio(empresaId: string, dados: z.input<typeof re
   const objetos = await objetosDocumentos(arquivos.map((a) => a.path));
   const faltando = arquivos.find((a) => !objetos.has(a.path));
   if (faltando) return { erro: `O arquivo ${faltando.nome} não chegou. Tente de novo.` };
+  // o bucket aceita até 20 MB (relatórios anteriores): o envio do cliente continua em 10 MB pelo tamanho real
+  const grande = arquivos.find((a) => objetos.get(a.path)!.tamanho > MAX_DOCUMENTO);
+  if (grande) {
+    await (await bucketDocumentos()).remove(arquivos.map((a) => a.path));
+    return { erro: `${grande.nome}: maior que 10 MB.` };
+  }
 
   if (contaBancariaId) {
     const [c] = await db

@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { CircleCheck, Landmark, TriangleAlert } from "lucide-react";
 import { lancarCapitalAction } from "@/actions/capital";
 import { ContaSelect, type ContaOpcao } from "@/components/conta-select";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { montarPrevia, PreviaLancamentos } from "../conciliacao/previa-lancamentos";
@@ -23,7 +24,7 @@ export function CapitalAcerto({ empresaId, informado, saldo, contasCapital, cami
   saldo: SaldoCapital;
   contasCapital: { subscritoId: string | null; integralizarId: string | null };
   caminho: "abertura" | "manual" | null;
-  abertura: { numero: number; data: string; saldos: SaldoConta[] } | null;
+  abertura: { id: string; numero: number; data: string; saldos: SaldoConta[] } | null;
   contas: ContaOpcao[];
   opcoes: ContaOpcao[];
   sugerida: string | null;
@@ -76,13 +77,14 @@ export function CapitalAcerto({ empresaId, informado, saldo, contasCapital, cami
 
 function LancarDialog({ empresaId, informado, saldo, contasCapital, caminho, abertura, contas, opcoes, sugerida, fechados, onClose }: {
   empresaId: string; informado: CapitalInformado; saldo: SaldoCapital; contasCapital: { subscritoId: string | null; integralizarId: string | null };
-  caminho: "abertura" | "manual"; abertura: { numero: number; data: string; saldos: SaldoConta[] } | null;
+  caminho: "abertura" | "manual"; abertura: { id: string; numero: number; data: string; saldos: SaldoConta[] } | null;
   contas: ContaOpcao[]; opcoes: ContaOpcao[]; sugerida: string | null; fechados: string[]; onClose: () => void;
 }) {
   const router = useRouter();
   const [pendente, iniciar] = useTransition();
   const [contraId, setContraId] = useState<string | null>(sugerida);
   const [erro, setErro] = useState<string>();
+  const [aviso, setAviso] = useState<string | null>(null);
   const ab = caminho === "abertura" ? abertura : null;
 
   // as mesmas funções puras do servidor (lancarCapital)
@@ -99,12 +101,16 @@ function LancarDialog({ empresaId, informado, saldo, contasCapital, caminho, abe
   // mesma regra do trigger: data em mês fechado recusa (a prévia já avisa)
   const fechado = fechados.includes(primeiroDiaDoMes(ab?.data ?? informado.data));
 
-  const confirmar = () =>
+  const confirmar = (confirmado = false) =>
     contraId &&
     iniciar(async () => {
       setErro(undefined);
-      const r = await lancarCapitalAction(empresaId, { contrapartidaId: contraId, esperado: saldo });
+      const r = await lancarCapitalAction(empresaId, {
+        contrapartidaId: contraId, confirmar: confirmado,
+        esperado: { ...saldo, informado, caminho, aberturaId: abertura?.id ?? null },
+      });
       if (r.erro) return setErro(r.erro);
+      if (r.confirmar) return setAviso(r.confirmar);
       toast.success(r.caminho === "abertura" ? `Saldos iniciais refeitos no lançamento nº ${r.numero}.` : `Capital social lançado no lançamento nº ${r.numero}.`);
       onClose();
       router.refresh();
@@ -132,9 +138,21 @@ function LancarDialog({ empresaId, informado, saldo, contasCapital, caminho, abe
         </div>
         <PreviaLancamentos previa={previa} contas={contas} fechados={fechados} />
         {erro && <p className="text-sm text-danger">{erro}</p>}
+        {aviso && (
+          <Alert className="border-warning/25 bg-warning-soft text-warning *:data-[slot=alert-description]:text-warning/90">
+            <TriangleAlert />
+            <AlertDescription className="grid gap-2">
+              <span>{aviso}</span>
+              <span className="flex flex-wrap gap-2">
+                <Link href={`/e/${empresaId}/lancamentos/saldos-iniciais`} className={buttonVariants({ size: "sm", variant: "outline" })}>Ir para Saldos iniciais</Link>
+                <Button type="button" size="sm" variant="outline" disabled={pendente} onClick={() => confirmar(true)}>Lançar mesmo assim</Button>
+              </span>
+            </AlertDescription>
+          </Alert>
+        )}
         <DialogFooter>
           <Button variant="outline" disabled={pendente} onClick={onClose}>Cancelar</Button>
-          <Button disabled={pendente || fechado || typeof previa === "string"} onClick={confirmar}>
+          <Button disabled={pendente || fechado || !!aviso || typeof previa === "string"} onClick={() => confirmar()}>
             <Landmark />
             {pendente ? "Lançando..." : ab ? "Refazer saldos iniciais" : "Confirmar lançamento"}
           </Button>

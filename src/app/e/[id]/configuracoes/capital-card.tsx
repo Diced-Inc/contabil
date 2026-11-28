@@ -34,7 +34,7 @@ async function Conteudo({ params }: { params: Promise<{ id: string }> }) {
       contasCapital={{ subscritoId: s.subscrito?.id ?? null, integralizarId: s.integralizar?.id ?? null }}
       caminho={s.caminho}
       abertura={s.abertura ? {
-        numero: s.abertura.numero, data: s.abertura.data,
+        id: s.abertura.id, numero: s.abertura.numero, data: s.abertura.data,
         saldos: s.abertura.partidas.map((p) => ({ contaId: p.contaId, saldo: cents(p.debito) - cents(p.credito) })),
       } : null}
       contas={analiticas.map(({ id, codigo, nome, papel }) => ({ id, codigo, nome, papel }))}

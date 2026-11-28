@@ -133,7 +133,8 @@ export function EmpresaForm({ action, empresa, rotulo }: { action: Acao; empresa
         <Campo label="Capital social subscrito (R$)" name="capitalSubscrito" inputMode="decimal" placeholder="0,00"
           defaultValue={empresa?.capitalSubscrito ? valorParaInput(empresa.capitalSubscrito) : undefined} />
         <Campo label="Capital integralizado (R$)" name="capitalIntegralizado" inputMode="decimal" placeholder="Igual ao subscrito"
-          defaultValue={empresa?.capitalIntegralizado ? valorParaInput(empresa.capitalIntegralizado) : undefined} />
+          defaultValue={empresa?.capitalIntegralizado && Number(empresa.capitalIntegralizado) !== Number(empresa.capitalSubscrito)
+            ? valorParaInput(empresa.capitalIntegralizado) : undefined} />
         <Campo label="Data (constituição ou última alteração)" name="capitalData" type="date" defaultValue={empresa?.capitalData ?? undefined} />
         <p className="self-end pb-2 text-xs text-muted-foreground">Sai no cabeçalho dos relatórios; o PL é conferido com ele na checagem.</p>
       </Secao>

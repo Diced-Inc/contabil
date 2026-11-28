@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { empresas, partidas, lancamentos, planoContas } from "@/db/schema";
 import { patrimonial } from "./abertura";
-import { aberturaAtiva, salvarAbertura } from "./abertura-registro";
+import { aberturaAtiva, primeiroMovimento, salvarAbertura } from "./abertura-registro";
 import { caminhoCapital, contasCapital, partidasCapital, saldosComAcerto, type CapitalInformado, type SaldoCapital } from "./capital";
 import { cents, fmtCompetencia, fmtData, primeiroDiaDoMes } from "./format";
 import { criarLancamento, mesesFechados } from "./lancamentos";
@@ -53,17 +53,29 @@ export async function contrapartidaSugerida(exec: Exec, empresaId: string, camin
   return b?.id ?? null;
 }
 
+/** O que a prévia usou: qualquer diferença no servidor (outra aba mudou o capital, a data ou a abertura) recusa. */
+export type PreviaCapital = SaldoCapital & {
+  informado: CapitalInformado; caminho: "abertura" | "manual"; aberturaId: string | null;
+};
+
 /**
  * Lança o acerto do capital (sempre depois da prévia): nos saldos iniciais (estorno + nova abertura, mês aberto) ou
- * num lançamento manual na data do contrato. `esperado`: saldos que a prévia mostrou; mudou no meio, recusa.
+ * num lançamento manual na data do contrato. Sem saldos iniciais e com o contrato antes do primeiro movimento (ou sem
+ * movimento), pede `confirmar`: o normal é o capital entrar nos saldos iniciais, e o lançamento antigo passaria a ser o
+ * primeiro movimento da empresa.
  */
-export async function lancarCapital(tx: Tx, p: { empresaId: string; contrapartidaId: string; esperado: SaldoCapital; usuarioId?: string | null }) {
+export async function lancarCapital(tx: Tx, p: {
+  empresaId: string; contrapartidaId: string; esperado: PreviaCapital; confirmar?: boolean; usuarioId?: string | null;
+}): Promise<{ confirmar: string } | { caminho: "abertura" | "manual"; lancamento: typeof lancamentos.$inferSelect }> {
   // duas confirmações simultâneas não lançam o acerto duas vezes
   await tx.select({ id: empresas.id }).from(empresas).where(eq(empresas.id, p.empresaId)).for("update");
   const s = await situacaoCapital(tx, p.empresaId);
   if (!s.informado || !s.caminho) throw new Error("Informe o capital social nos dados da empresa (Configurações)");
-  if (s.saldo.subscrito !== p.esperado.subscrito || s.saldo.integralizar !== p.esperado.integralizar)
-    throw new Error("O capital escriturado mudou desde a prévia: revise antes de lançar");
+  const e = p.esperado;
+  if (s.saldo.subscrito !== e.subscrito || s.saldo.integralizar !== e.integralizar || s.caminho !== e.caminho
+    || (s.abertura?.id ?? null) !== e.aberturaId || s.informado.subscrito !== e.informado.subscrito
+    || s.informado.integralizado !== e.informado.integralizado || s.informado.data !== e.informado.data)
+    throw new Error("O capital mudou desde a prévia (informado, escriturado ou saldos iniciais): revise antes de lançar");
   const acerto = partidasCapital({
     informado: s.informado, saldo: s.saldo, subscritoId: s.subscrito?.id ?? null, integralizarId: s.integralizar?.id ?? null,
     contrapartidaId: p.contrapartidaId,
@@ -82,6 +94,11 @@ export async function lancarCapital(tx: Tx, p: { empresaId: string; contrapartid
   const data = s.informado.data;
   if ((await mesesFechados(tx, p.empresaId)).has(primeiroDiaDoMes(data)))
     throw new Error(`O mês ${fmtCompetencia(data)} está fechado: reabra-o em Fechamento para lançar o capital social`);
+  if (!p.confirmar && !s.abertura) {
+    const primeiro = await primeiroMovimento(tx, p.empresaId);
+    if (!primeiro || data < primeiro)
+      return { confirmar: `A empresa ainda não tem saldos iniciais e o contrato (${fmtData(data)}) é anterior ${primeiro ? `ao primeiro movimento (${fmtData(primeiro)})` : "a qualquer movimento"}. Se a empresa já existia antes da escrituração aqui, lance os saldos iniciais primeiro (o capital entra neles): este lançamento passaria a ser o primeiro movimento. Lançar mesmo assim (ex.: empresa nova, capital depositado agora)?` };
+  }
   const lancamento = await criarLancamento(tx, {
     empresaId: p.empresaId, data, historico: `Capital social conforme contrato de ${fmtData(data)}`, origem: "manual",
     usuarioId: p.usuarioId, partidas: acerto,

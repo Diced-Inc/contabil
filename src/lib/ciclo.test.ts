@@ -102,5 +102,6 @@ describe("arquivos", () => {
   });
   it("nome seguro para o path", () => {
     expect(nomeParaPath("Extrato Itaú/out 2026.ofx")).toBe("Extrato_Itau_out_2026.ofx");
+    expect(nomeParaPath("Balanço 2025..pdf")).toBe("Balanco_2025.pdf"); // ".." no path seria recusado no registro
   });
 });

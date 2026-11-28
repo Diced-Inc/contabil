@@ -140,7 +140,7 @@ export const mimeDocumento = (nome: string) => TIPOS_DOCUMENTO[extensao(nome)] ?
 
 /** Nome seguro para o path do Storage (sem acento, barra ou espaço), mantendo a extensão. */
 export function nomeParaPath(nome: string) {
-  const limpo = nome.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "_").replace(/_+/g, "_");
+  const limpo = nome.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").replace(/\.{2,}/g, ".");
   return limpo.slice(-80) || "arquivo";
 }
 
