@@ -1,10 +1,11 @@
 -- Bucket privado "documentos" (aplicado à mão no Supabase em 13/11/2026).
--- Paths: {empresaId}/{AAAA-MM}/{uuid}-{nome} (extratos do cliente) e {empresaId}/{AAAA-MM}/das-{uuid}.pdf (guia do DAS).
+-- Paths: {empresaId}/{AAAA-MM}/{uuid}-{nome} (extratos do cliente), {empresaId}/{AAAA-MM}/das-{uuid}.pdf (guia do DAS) e
+-- {empresaId}/anteriores/anterior-{uuid}-{nome} (relatórios do contador anterior, 28/11/2026: até 20 MB, XLSX/XLS).
 -- Upload por URL assinada criada no servidor (service role quando houver; senão o client da sessão, sob estas policies).
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('documentos', 'documentos', false, 10485760, array[
+values ('documentos', 'documentos', false, 20971520, array[
   'application/x-ofx', 'application/octet-stream', 'text/plain',
-  'text/csv', 'application/vnd.ms-excel',
+  'text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/pdf', 'image/png', 'image/jpeg'
 ])
 on conflict (id) do update set public = excluded.public, file_size_limit = excluded.file_size_limit,
@@ -20,7 +21,7 @@ drop policy if exists "documentos: apagar" on storage.objects;
 create policy "documentos: ler" on storage.objects for select to authenticated
   using (case when bucket_id = 'documentos' and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     then public.pode_acessar_empresa((storage.foldername(name))[1]::uuid)
-      and ((select public.eh_contador()) or storage.filename(name) !~ '^(guia|das)-')
+      and ((select public.eh_contador()) or storage.filename(name) !~ '^(guia|das|anterior)-')
     else false end);
 create policy "documentos: enviar" on storage.objects for insert to authenticated
   with check (case when bucket_id = 'documentos' and (storage.foldername(name))[1] ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'

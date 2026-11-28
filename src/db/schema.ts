@@ -5,6 +5,7 @@ import { relations, sql } from "drizzle-orm";
 import type { MotivoEncerramento } from "@/lib/ciclo";
 import { TIPOS_GUIA } from "../lib/guias"; // relativo: também carregado pelo drizzle-kit
 import type { Operacao } from "@/lib/operacoes";
+import type { TipoAnterior } from "@/lib/relatorios-anteriores";
 
 export const regimeEnum = pgEnum("regime_tributario", ["simples", "presumido", "real", "mei"]);
 export const porteEnum = pgEnum("porte_empresa", ["mei", "me", "epp", "demais"]);
@@ -61,6 +62,10 @@ export const empresas = pgTable("empresas", {
   diasAntesVencimentoDas: integer("dias_antes_vencimento_das").array().notNull().default(sql`'{3}'`),
   /** Pró-labore: além do DAS/DARF de impostos, todo mês tem o DARF previdenciário (DCTFWeb: INSS/IRRF). */
   temProLabore: boolean("tem_pro_labore").notNull().default(false),
+  /** Capital social do contrato (constituição ou última alteração): o PL deve bater com ele (checagem e Configurações). */
+  capitalSubscrito: money("capital_subscrito"),
+  capitalIntegralizado: money("capital_integralizado"),
+  capitalData: date("capital_data"),
   createdAt: createdAt(),
 });
 
@@ -393,6 +398,24 @@ export const documentosRecebidos = pgTable("documentos_recebidos", {
   processadoEm: timestamp("processado_em", { withTimezone: true }),
   importacaoId: uuid("importacao_id").references(() => importacoes.id, { onDelete: "set null" }),
 });
+
+/** Relatórios de exercícios escriturados por outro contador (arquivo no bucket documentos; só contadores leem). */
+export const relatoriosAnteriores = pgTable("relatorios_anteriores", {
+  id: id(),
+  empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
+  exercicio: integer("exercicio").notNull(),
+  tipo: text("tipo").$type<TipoAnterior>().notNull(),
+  path: text("path").notNull().unique(),
+  nome: text("nome").notNull(),
+  mime: text("mime").notNull(),
+  tamanho: integer("tamanho").notNull(),
+  contadorAnterior: text("contador_anterior"),
+  crc: text("crc"),
+  observacao: text("observacao"),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+}, (t) => [index("relatorios_anteriores_empresa_idx").on(t.empresaId, t.exercicio)]);
+export type RelatorioAnterior = typeof relatoriosAnteriores.$inferSelect;
 
 export type TipoNotificacao =
   | "convite" | "pedido_extrato" | "lembrete_extrato" | "extrato_recebido" | "extrato_por_fora" | "das_disponivel" | "lembrete_das"
