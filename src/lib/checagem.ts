@@ -6,6 +6,8 @@ import { carregarEstado, mesesDoAno } from "./fechamento";
 import { cents, fmtCompetencia, fmtData, fmtValor, fromCents, hoje, primeiroDiaDoMes } from "./format";
 import { aberturaAtiva, foraDaAbertura, primeiroMovimento } from "./abertura-registro";
 import { adiantamentosAntigos, DIAS_ADIANTAMENTO_ANTIGO } from "./adiantamentos";
+import { capitalConfere, contasCapital, descreverCapital, type CapitalInformado } from "./capital";
+import { situacaoCapital } from "./capital-registro";
 import { listarAdiantamentos } from "./adiantamentos-registro";
 import { balanco, type TotaisBalanco } from "./relatorios/balanco";
 import { saldos, type LinhaSaldo } from "./relatorios/saldos";
@@ -32,6 +34,32 @@ export type CorrecaoEstorno = {
 
 const LIMITE_SEM_DOCUMENTO = 1000;
 
+/**
+ * Capital social: escriturado (contas do capital no fim do período) × informado em Configurações. Sem informado, só
+ * avisa se está zerado; com informado e contrato já valendo no período, diferença é alerta com o caminho do acerto.
+ */
+export function itemCapital(an: LinhaRegra[], informado: CapitalInformado | null, base: string, fim: string): ItemChecagem {
+  const cc = contasCapital(an);
+  const soma = (ls: LinhaRegra[]) => ls.reduce((x, l) => x + cents(l.saldoAtual), 0);
+  const saldo = { subscrito: soma(cc.credoras), integralizar: soma(cc.devedoras) };
+  const total = saldo.subscrito + saldo.integralizar;
+  const link = `${base}/configuracoes#capital`;
+  const item = { id: "capital-social", link };
+  if (!informado)
+    return total === 0
+      ? { ...item, titulo: "Capital social não registrado", status: "alerta",
+        detalhe: "PL sem capital social: informe o capital nos dados da empresa (Configurações) e use Lançar capital social." }
+      : { ...item, titulo: "Capital social registrado", status: "ok",
+        detalhe: `Capital social de ${reais(total)}. Informe o capital do contrato em Configurações para conferir.` };
+  if (fim < informado.data)
+    return { ...item, titulo: "Capital social registrado", status: total === 0 ? "alerta" : "ok",
+      detalhe: `Capital escriturado de ${reais(total)}; o informado vale a partir de ${fmtData(informado.data)}.` };
+  return capitalConfere(informado, saldo)
+    ? { ...item, titulo: "Capital social confere com o informado", status: "ok", detalhe: `Capital social de ${reais(informado.subscrito)}.` }
+    : { ...item, titulo: "Capital social diferente do informado", status: "alerta",
+      detalhe: `${descreverCapital(informado, saldo)} (em ${fmtData(fim)}). Em Configurações, Lançar capital social acerta o PL (nos saldos iniciais, se o contrato for anterior a eles; senão num lançamento na data do contrato).` };
+}
+
 /** Analíticas com saldo contrário à natureza (D com saldo credor, C com saldo devedor); retificadoras já têm a natureza certa. */
 export function naturezaInvertida(linhas: Pick<LinhaSaldo, "id" | "codigo" | "nome" | "natureza" | "tipo" | "saldoAtual">[]) {
   return linhas.filter((l) => {
@@ -55,6 +83,8 @@ const ladoSaldo = (c: number) => (c > 0 ? "devedor" : "credor");
  */
 export function regrasPatrimoniais(linhas: LinhaRegra[], p: {
   base: string; ano: number; totais: TotaisBalanco; semPar?: { data: string; valor: string; memo: string; contaBancariaNome: string }[];
+  /** Capital informado nos dados da empresa e o fim do período (só compara se o contrato já vale nele). */
+  capital?: CapitalInformado | null; fim?: string;
 }): ItemChecagem[] {
   const an = linhas.filter((l) => l.tipo === "analitica");
   const s = (l: LinhaRegra) => cents(l.saldoAtual);
@@ -136,16 +166,7 @@ export function regrasPatrimoniais(linhas: LinhaRegra[], p: {
     });
   }
 
-  const capital = an.filter((l) => classe("2.3.1")(l) || /capital social/.test(semAcento(l.nome)));
-  const totalCapital = capital.reduce((x, l) => x + s(l), 0);
-  itens.push({
-    id: "capital-social", titulo: totalCapital === 0 ? "Capital social não registrado" : "Capital social registrado",
-    status: totalCapital === 0 ? "alerta" : "ok",
-    detalhe: totalCapital === 0
-      ? "PL sem capital social: lance o saldo de abertura (capital subscrito e integralizado)."
-      : `Capital social de ${reais(totalCapital)}.`,
-    link: totalCapital === 0 ? `${p.base}/plano-de-contas` : undefined,
-  });
+  itens.push(itemCapital(an, p.capital ?? null, p.base, p.fim ?? `${p.ano}-12-31`));
 
   itens.push(regra("adiantamento-socios", ["Nenhum adiantamento a sócio em aberto", "Adiantamentos a sócios em aberto"],
     marcar(an.filter((l) => classe("1")(l) && /socio/.test(semAcento(l.nome)) && s(l) !== 0)), "alerta",
@@ -291,7 +312,7 @@ export async function checar(empresaId: string, ano: number): Promise<ItemChecag
   const fim = dez < hoje() ? dez : hoje();
   const base = `/e/${empresaId}`;
 
-  const [bal, bancos, estado, linhas, pendentes, semDoc, porMes, socio, vencidos, inicio, semPar, ads, foraDoMes] = await Promise.all([
+  const [bal, bancos, estado, linhas, pendentes, semDoc, porMes, socio, vencidos, inicio, semPar, ads, foraDoMes, capital] = await Promise.all([
     balanco(empresaId, ano),
     listarContasComSaldo(empresaId, fim),
     carregarEstado(db, empresaId),
@@ -329,12 +350,13 @@ export async function checar(empresaId: string, ano: number): Promise<ItemChecag
     listarTransferenciasSemPar(empresaId, fim),
     listarAdiantamentos(db, empresaId),
     estornosForaDoMes(db, empresaId),
+    situacaoCapital(db, empresaId),
   ]);
 
   const itens: ItemChecagem[] = [];
 
   // 1. Balanço e regras patrimoniais (inclui a natureza invertida, por grupo e sem limite)
-  itens.push(...regrasPatrimoniais(linhas, { base, ano, totais: bal.atual, semPar }));
+  itens.push(...regrasPatrimoniais(linhas, { base, ano, totais: bal.atual, semPar, capital: capital.informado, fim }));
 
   itens.push(itemAdiantamentosAntigos(ads, hoje(), base));
   itens.push(itemSaldoInicial(inicio.mov, inicio.abertura ?? null, base));

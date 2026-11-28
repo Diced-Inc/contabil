@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { PageHeader } from "@/components/page-header";
 import { getEmpresa } from "../empresa";
 import { AvisosCard } from "./avisos-card";
+import { CapitalCard } from "./capital-card";
 import { LogoCard } from "./logo-card";
 import { PerfilCard } from "./perfil-card";
 import { SenhaCard } from "./senha-card";
@@ -24,7 +25,7 @@ export default function ConfiguracoesPage({ params }: PageProps<"/e/[id]/configu
       <Card id="dados" className="scroll-mt-6">
         <CardHeader className="border-b">
           <CardTitle>Dados da empresa</CardTitle>
-          <CardDescription>Identificação, endereço, responsável legal e contador. Os nomes aparecem nas assinaturas dos relatórios e o nome da empresa nos e-mails ao cliente.</CardDescription>
+          <CardDescription>Identificação, endereço, responsável legal e contador. Os nomes aparecem nas assinaturas dos relatórios, o capital social no cabeçalho deles e o nome da empresa nos e-mails ao cliente.</CardDescription>
         </CardHeader>
         <CardContent>
           <Suspense fallback={<div className="h-96 animate-pulse rounded-xl bg-muted" aria-busy="true" aria-label="Carregando" />}>
@@ -32,6 +33,7 @@ export default function ConfiguracoesPage({ params }: PageProps<"/e/[id]/configu
           </Suspense>
         </CardContent>
       </Card>
+      <CapitalCard params={params} />
       <LogoCard params={params} />
       <AvisosCard params={params} />
       <PerfilCard />

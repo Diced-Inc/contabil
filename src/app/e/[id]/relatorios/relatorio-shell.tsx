@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/page-header";
 import { logoDaEmpresa } from "@/supabase/server";
-import { fmtCnpj, fmtCpf, fmtDataExtenso, PORTES, REGIMES } from "@/lib/format";
+import { fmtCnpj, fmtCpf, fmtDataExtenso, fmtValor, PORTES, REGIMES } from "@/lib/format";
 import { ContaDetalheProvider } from "./conta-detalhe";
 import { Imprimir } from "./imprimir";
 
@@ -19,6 +19,8 @@ type Empresa = {
   contadorCpf: string | null;
   contadorCrc: string | null;
   logoPath: string | null;
+  capitalSubscrito: string | null;
+  capitalIntegralizado: string | null;
 };
 
 const emitidoEm = () =>
@@ -107,6 +109,13 @@ export async function RelatorioShell({ titulo, empresa, periodoLabel, dataAssina
               Regime: {REGIMES[empresa.regimeTributario]}
               {empresa.porte && ` · Porte: ${PORTES[empresa.porte]}`}
             </p>
+            {empresa.capitalSubscrito && (
+              <p className="text-xs text-muted-foreground tabular-nums print:text-black">
+                Capital social: R$ {fmtValor(empresa.capitalSubscrito)}
+                {empresa.capitalIntegralizado && Number(empresa.capitalIntegralizado) !== Number(empresa.capitalSubscrito) &&
+                  ` (integralizado R$ ${fmtValor(empresa.capitalIntegralizado)})`}
+              </p>
+            )}
           </div>
           <dl className="shrink-0 text-right text-xs text-muted-foreground tabular-nums">
             <dt className="sr-only">Período</dt>

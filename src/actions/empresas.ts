@@ -8,6 +8,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { empresas, porteEnum, regimeEnum } from "@/db/schema";
 import { seedPlano } from "@/db/seed-plano";
+import { parseValor } from "@/lib/csv";
 import { somenteDigitos } from "@/lib/format";
 import { createClient, requireUser } from "@/supabase/server";
 
@@ -18,8 +19,9 @@ function opcional<T extends z.ZodType<string, string>>(schema: T) {
   return z.string().trim().transform((v) => v || null).pipe(z.union([z.null(), schema]));
 }
 const cpf = (msg: string) => opcional(z.string().transform(somenteDigitos).pipe(z.string().length(11, msg)));
+const valor = (msg: string) => opcional(z.string().transform((v) => parseValor(v) ?? v).pipe(z.string().regex(/^\d+(\.\d{1,2})?$/, msg)));
 
-const empresaSchema = z.object({
+const campos = z.object({
   razaoSocial: z.string().trim().min(2, "Razão social deve ter ao menos 2 caracteres."),
   cnpj: z.string().transform(somenteDigitos).pipe(z.string().length(14, "CNPJ deve ter 14 dígitos.")),
   regimeTributario: z.enum(regimeEnum.enumValues, "Regime tributário inválido."),
@@ -32,12 +34,27 @@ const empresaSchema = z.object({
   contadorCpf: cpf("CPF do contador deve ter 11 dígitos."),
   contadorCrc: opcional(z.string()),
   temProLabore: z.boolean(),
+  capitalSubscrito: valor("Capital subscrito inválido (use 1.234,56)."),
+  capitalIntegralizado: valor("Capital integralizado inválido (use 1.234,56)."),
+  capitalData: opcional(z.iso.date("Data do capital social inválida.")),
 });
+
+/** Capital social: subscrito > 0 com data; integralizado em branco = subscrito, nunca acima dele; tudo em branco = sem capital. */
+const empresaSchema = campos
+  .superRefine((d, ctx) => {
+    const s = Number(d.capitalSubscrito ?? 0);
+    if (!s && (d.capitalIntegralizado || d.capitalData)) ctx.addIssue({ code: "custom", message: "Informe o capital social subscrito." });
+    if (s && !d.capitalData) ctx.addIssue({ code: "custom", message: "Informe a data do capital social (constituição ou última alteração)." });
+    if (s && Number(d.capitalIntegralizado ?? s) > s) ctx.addIssue({ code: "custom", message: "O capital integralizado não pode passar do subscrito." });
+  })
+  .transform((d) => (Number(d.capitalSubscrito ?? 0)
+    ? { ...d, capitalIntegralizado: d.capitalIntegralizado ?? d.capitalSubscrito }
+    : { ...d, capitalSubscrito: null, capitalIntegralizado: null, capitalData: null }));
 
 function ler(form: FormData) {
   return empresaSchema.safeParse(
     Object.fromEntries(
-      Object.keys(empresaSchema.shape).map((c) => [
+      Object.keys(campos.shape).map((c) => [
         c,
         c === "temProLabore" ? form.get(c) === "on" : c === "regimeTributario" ? form.get(c) : (form.get(c) ?? ""),
       ]),

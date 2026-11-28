@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { fmtCnpj, fmtCpf, PORTES, REGIMES, somenteDigitos } from "@/lib/format";
+import { fmtCnpj, fmtCpf, PORTES, REGIMES, somenteDigitos, valorParaInput } from "@/lib/format";
 
 type Empresa = {
   razaoSocial: string;
@@ -26,6 +26,9 @@ type Empresa = {
   contadorCpf: string | null;
   contadorCrc: string | null;
   temProLabore: boolean;
+  capitalSubscrito: string | null;
+  capitalIntegralizado: string | null;
+  capitalData: string | null;
 };
 const SELECT =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -126,6 +129,14 @@ export function EmpresaForm({ action, empresa, rotulo }: { action: Acao; empresa
         </div>
         <ProLabore inicial={empresa?.temProLabore ?? false} />
       </div>
+      <Secao titulo="Capital social">
+        <Campo label="Capital social subscrito (R$)" name="capitalSubscrito" inputMode="decimal" placeholder="0,00"
+          defaultValue={empresa?.capitalSubscrito ? valorParaInput(empresa.capitalSubscrito) : undefined} />
+        <Campo label="Capital integralizado (R$)" name="capitalIntegralizado" inputMode="decimal" placeholder="Igual ao subscrito"
+          defaultValue={empresa?.capitalIntegralizado ? valorParaInput(empresa.capitalIntegralizado) : undefined} />
+        <Campo label="Data (constituição ou última alteração)" name="capitalData" type="date" defaultValue={empresa?.capitalData ?? undefined} />
+        <p className="self-end pb-2 text-xs text-muted-foreground">Sai no cabeçalho dos relatórios; o PL é conferido com ele na checagem.</p>
+      </Secao>
       <Secao titulo="Endereço">
         <Campo label="Cidade" name="cidade" defaultValue={empresa?.cidade ?? undefined} />
         <Campo label="UF" name="uf" defaultValue={empresa?.uf ?? undefined} maxLength={2} placeholder="CE" />
