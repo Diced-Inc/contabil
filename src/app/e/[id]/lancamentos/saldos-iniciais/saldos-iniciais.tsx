@@ -198,7 +198,7 @@ export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inici
             <h2 className="text-sm font-semibold">Importação de {csv.arquivo}</h2>
             <p className="text-xs text-muted-foreground">
               {csv.casadas} conta(s) preenchida(s){csv.ignoradas ? `, ${csv.ignoradas} linha(s) de grupo (sintética) ignorada(s)` : ""}
-              {csv.pendentes.length ? `, ${csv.pendentes.length} sem conta: crie a conta ou lance o valor na grade.` : "."}
+              {csv.pendentes.length ? `, ${csv.pendentes.length} sem conta: crie a conta, some numa conta existente (sozinha ou com as do mesmo grupo de origem) ou lance o valor na grade.` : "."}
             </p>
           </div>
           {csv.pendentes.length > 0 && (
@@ -209,12 +209,20 @@ export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inici
                   <TableHead>Conta no CSV</TableHead>
                   <TableHead className="w-32 text-right">Saldo</TableHead>
                   <TableHead>Motivo</TableHead>
-                  <TableHead className="w-[22rem]">Criar no plano</TableHead>
+                  <TableHead className="w-[26rem]">Somar em conta existente ou criar no plano</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {csv.pendentes.map((p) => (
                   <LinhaPendente key={p.linha} p={p} empresaId={empresaId} grupos={patrimoniais.filter((x) => x.tipo === "sintetica")}
+                    analiticas={analiticas} mesmoGrupo={csv.pendentes.filter((y) => y.linha !== p.linha && grupoOrigem(y) && grupoOrigem(y) === grupoOrigem(p))}
+                    onSomar={(conta, linhas) => {
+                      const ps = csv.pendentes.filter((y) => linhas.includes(y.linha));
+                      const delta = ps.reduce((t, y) => t + y.saldo * ((y.natureza ?? conta.natureza) === "D" ? 1 : -1), 0);
+                      setValores((vs) => ({ ...vs, [conta.id]: doSaldo(c(vs[conta.id]?.d) - c(vs[conta.id]?.c) + delta) }));
+                      setCsv((x) => x && { ...x, pendentes: x.pendentes.filter((y) => !linhas.includes(y.linha)) });
+                      toast.success(`${ps.length} linha(s) somada(s) em ${conta.codigo} ${conta.nome}.`);
+                    }}
                     onCriada={(conta, natureza) => {
                       setContas((cs) => (cs.some((x) => x.id === conta.id) ? cs : [...cs, conta].sort((a, b) => compararCodigo(a.codigo, b.codigo))));
                       const lado = p.natureza ?? natureza;
@@ -351,10 +359,19 @@ export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inici
   );
 }
 
-/** Linha do CSV sem conta: cria a analítica no grupo escolhido (sugerido pelo código) e lança o saldo nela. */
-function LinhaPendente({ p, empresaId, grupos, onCriada }: {
-  p: Pendente; empresaId: string; grupos: ContaAbertura[]; onCriada: (c: ContaAbertura, natureza: "D" | "C") => void;
+/** Grupo da linha no plano de origem ("2.01.01" de "2.01.01.007"): as linhas dele costumam ir para a mesma conta daqui. */
+const grupoOrigem = (p: Pendente) => (p.codigo.includes(".") ? p.codigo.slice(0, p.codigo.lastIndexOf(".")) : "");
+
+/**
+ * Linha do CSV sem conta: soma numa analítica existente (sozinha ou com as outras do mesmo grupo de origem, ex.: os
+ * fornecedores um a um do outro contador em Fornecedores) ou cria a analítica no grupo escolhido e lança o saldo nela.
+ */
+function LinhaPendente({ p, empresaId, grupos, analiticas, mesmoGrupo, onSomar, onCriada }: {
+  p: Pendente; empresaId: string; grupos: ContaAbertura[]; analiticas: ContaAbertura[]; mesmoGrupo: Pendente[];
+  onSomar: (c: ContaAbertura, linhas: number[]) => void; onCriada: (c: ContaAbertura, natureza: "D" | "C") => void;
 }) {
+  const [destino, setDestino] = useState("");
+  const [comGrupo, setComGrupo] = useState(true);
   const sugerido = [...grupos].sort((a, b) => b.codigo.length - a.codigo.length).find((g) => p.codigo.startsWith(`${g.codigo}.`));
   const [paiId, setPaiId] = useState(sugerido?.id ?? "");
   const [natureza, setNatureza] = useState<"D" | "C">(p.natureza ?? (p.codigo.startsWith("1") ? "D" : "C"));
@@ -373,7 +390,23 @@ function LinhaPendente({ p, empresaId, grupos, onCriada }: {
       <TableCell className="py-1.5 whitespace-normal"><span className="mr-2 font-mono text-xs">{p.codigo}</span>{p.nome}</TableCell>
       <TableCell className="py-1.5 text-right tabular-nums">{fmtValor(fromCents(Math.abs(p.saldo)))}{p.natureza ?? ""}</TableCell>
       <TableCell className="py-1.5 whitespace-normal text-muted-foreground">{p.motivo}</TableCell>
-      <TableCell className="py-1.5">
+      <TableCell className="grid gap-1.5 py-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select aria-label="Somar em" value={destino} onChange={(e) => setDestino(e.target.value)} className={cn(selectCls, "w-56")}>
+            <option value="">Somar em...</option>
+            {analiticas.map((a) => <option key={a.id} value={a.id}>{a.codigo} {a.nome}</option>)}
+          </select>
+          <Button type="button" size="sm" variant="outline" disabled={!destino}
+            onClick={() => onSomar(analiticas.find((a) => a.id === destino)!, [p.linha, ...(comGrupo ? mesmoGrupo.map((y) => y.linha) : [])])}>
+            Somar
+          </Button>
+          {mesmoGrupo.length > 0 && (
+            <label className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Checkbox checked={comGrupo} onCheckedChange={(v) => setComGrupo(v === true)} />
+              + {mesmoGrupo.length} de {grupoOrigem(p)}
+            </label>
+          )}
+        </div>
         {criavel && (
           <div className="flex items-center gap-1.5">
             <select aria-label="Grupo" value={paiId} onChange={(e) => setPaiId(e.target.value)} className={cn(selectCls, "w-44")}>

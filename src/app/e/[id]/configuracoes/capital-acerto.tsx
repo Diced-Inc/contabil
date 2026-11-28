@@ -96,6 +96,9 @@ function LancarDialog({ empresaId, informado, saldo, contasCapital, caminho, abe
     return [{ data: ab.data, competencia: primeiroDiaDoMes(ab.data), historico: `Saldos iniciais em ${fmtData(ab.data)}`, partidas }];
   });
 
+  // mesma regra do trigger: data em mês fechado recusa (a prévia já avisa)
+  const fechado = fechados.includes(primeiroDiaDoMes(ab?.data ?? informado.data));
+
   const confirmar = () =>
     contraId &&
     iniciar(async () => {
@@ -131,7 +134,7 @@ function LancarDialog({ empresaId, informado, saldo, contasCapital, caminho, abe
         {erro && <p className="text-sm text-danger">{erro}</p>}
         <DialogFooter>
           <Button variant="outline" disabled={pendente} onClick={onClose}>Cancelar</Button>
-          <Button disabled={pendente || typeof previa === "string"} onClick={confirmar}>
+          <Button disabled={pendente || fechado || typeof previa === "string"} onClick={confirmar}>
             <Landmark />
             {pendente ? "Lançando..." : ab ? "Refazer saldos iniciais" : "Confirmar lançamento"}
           </Button>
