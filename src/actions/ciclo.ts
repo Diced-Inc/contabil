@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -157,10 +157,14 @@ export async function registrarEnvio(empresaId: string, dados: z.input<typeof re
   const faltando = arquivos.find((a) => !objetos.has(a.path));
   if (faltando) return { erro: `O arquivo ${faltando.nome} não chegou. Tente de novo.` };
   // o bucket aceita até 20 MB (relatórios anteriores): o envio do cliente continua em 10 MB pelo tamanho real
-  const grande = arquivos.find((a) => objetos.get(a.path)!.tamanho > MAX_DOCUMENTO);
-  if (grande) {
-    await (await bucketDocumentos()).remove(arquivos.map((a) => a.path));
-    return { erro: `${grande.nome}: maior que 10 MB.` };
+  const grandes = arquivos.filter((a) => objetos.get(a.path)!.tamanho > MAX_DOCUMENTO);
+  if (grandes.length) {
+    // apaga só os grandes que nenhum documento registrado usa (o path vem do cliente)
+    const usados = await db.select({ path: documentosRecebidos.path }).from(documentosRecebidos)
+      .where(inArray(documentosRecebidos.path, grandes.map((a) => a.path)));
+    const apagar = grandes.map((a) => a.path).filter((p) => !usados.some((u) => u.path === p));
+    if (apagar.length) await (await bucketDocumentos()).remove(apagar);
+    return { erro: `${grandes[0].nome}: maior que 10 MB.` };
   }
 
   if (contaBancariaId) {
