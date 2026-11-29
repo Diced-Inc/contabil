@@ -308,6 +308,26 @@ export async function marcarGuiaPaga(empresaId: string, guiaId: string): Promise
 /** Marca o documento como processado (com a importação que o consumiu, se houver) e põe o ciclo em processamento. */
 export async function marcarProcessado(empresaId: string, documentoId: string, importacaoId: string | null = null): Promise<Resultado> {
   await requireUser();
+  const r = await marcar(empresaId, documentoId, importacaoId);
+  if ("ok" in r) revalidar(empresaId);
+  return r;
+}
+
+/** Vários documentos (notas importadas do portal) com uma revalidação só; devolve quantos não deu para marcar. */
+export async function marcarProcessados(empresaId: string, documentoIds: string[]): Promise<Resultado<{ falhas: string[] }>> {
+  await requireUser();
+  const ids = z.array(uuid).max(200).safeParse(documentoIds);
+  if (!ids.success) return { erro: "Dados inválidos." };
+  const falhas: string[] = [];
+  for (const id of ids.data) {
+    const r = await marcar(empresaId, id, null);
+    if ("erro" in r) falhas.push(r.erro);
+  }
+  revalidar(empresaId);
+  return { ok: true, falhas };
+}
+
+async function marcar(empresaId: string, documentoId: string, importacaoId: string | null): Promise<Resultado> {
   if (!uuid.safeParse(documentoId).success || (importacaoId && !uuid.safeParse(importacaoId).success)) return { erro: "Dados inválidos." };
   const [d] = await db
     .select({ cicloId: documentosRecebidos.cicloId, competencia: ciclosMensais.competencia })
@@ -329,7 +349,6 @@ export async function marcarProcessado(empresaId: string, documentoId: string, i
     .update(documentosRecebidos)
     .set({ processadoEm: new Date(), ...(importacaoId ? { importacaoId } : {}) })
     .where(eq(documentosRecebidos.id, documentoId));
-  revalidar(empresaId);
   return { ok: true };
 }
 

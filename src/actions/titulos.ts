@@ -1,10 +1,13 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { empresas } from "@/db/schema";
+import { bucketDocumentos } from "@/db/ciclos";
+import { ciclosMensais, documentosRecebidos, empresas } from "@/db/schema";
+import { lerArquivosDeNotas, type Ignorado, type NotaDoArquivo } from "@/lib/notas/arquivos";
+import type { Resultado } from "./ciclo";
 import { cents, fromCents, parseValorBR } from "@/lib/format";
 import { chaveDocumento, contraparteDaNota, direcaoDaNota, documento } from "@/lib/notas";
 import { chavesRegistradas, NotaDuplicada, registrarNota } from "@/lib/notas/registro";
@@ -265,15 +268,57 @@ export type NotaSugerirInput = z.input<typeof notaSugerirSchema>;
  */
 export async function sugerirContasNotas(empresaId: string, notas: NotaSugerirInput[]): Promise<{ sugestoes: (SugestaoConta | null)[]; erros: string[] }> {
   await requireUser();
-  const r = z.array(notaSugerirSchema).max(LOTE_IA_NOTAS * 4).safeParse(notas);
-  if (!uuid.safeParse(empresaId).success || !r.success) return { sugestoes: notas.map(() => null), erros: ["Dados inválidos."] };
+  if (!uuid.safeParse(empresaId).success || !Array.isArray(notas) || notas.length > LOTE_IA_NOTAS * 4)
+    return { sugestoes: notas.map(() => null), erros: ["Dados inválidos."] };
   const cnpj = await cnpjDa(empresaId);
-  const alvo = r.data.map((n, i) => ({ n, i, direcao: direcaoDaNota(n, cnpj) }));
-  const com = alvo.filter((x) => x.direcao);
+  // nota a nota: uma inválida fica sem sugestão sem derrubar as outras do lote
+  const alvo = notas.map((bruta, i) => {
+    const r = notaSugerirSchema.safeParse(bruta);
+    return r.success ? { n: r.data, i, direcao: direcaoDaNota(r.data, cnpj) } : { n: null, i, direcao: null };
+  });
+  const com = alvo.filter((x): x is { n: z.output<typeof notaSugerirSchema>; i: number; direcao: "receber" | "pagar" } => !!x.n && !!x.direcao);
   const { sugestoes, erros } = await sugerirContasDasNotas(empresaId, com.map(({ n, direcao }) => ({
-    direcao: direcao!, contraparte: contraparteDaNota(n, direcao!), layout: n.layout, bruto: n.bruto, retencoes: n.retencoes, itens: n.itens,
+    direcao, contraparte: contraparteDaNota(n, direcao), layout: n.layout, bruto: n.bruto, retencoes: n.retencoes, itens: n.itens,
   })));
-  const out: (SugestaoConta | null)[] = r.data.map(() => null);
+  const out: (SugestaoConta | null)[] = notas.map(() => null);
   com.forEach((x, k) => (out[x.i] = sugestoes[k]));
   return { sugestoes: out, erros };
+}
+
+// ---------- XMLs enviados pelo cliente no portal ----------
+
+const MAX_DOCS_PORTAL = 200;
+
+/**
+ * Notas dos XML/zip que o cliente enviou pelo portal (Documentos recebidos): `documentos` = um id ou "novos" (os ainda
+ * não processados); `competencia` = os do mês. Lidos do Storage um arquivo por vez, com o mesmo leitor da tela.
+ * Action (não render da página): o registro revalida a rota várias vezes e não pode baixar tudo de novo a cada vez.
+ */
+export async function lerNotasDoPortal(empresaId: string, alvo: { documentos?: string | null; competencia?: string | null }): Promise<Resultado<{
+  lidas: NotaDoArquivo[]; ignorados: Ignorado[]; documentos: number;
+}>> {
+  await requireUser();
+  if (!uuid.safeParse(empresaId).success) return { erro: "Empresa inválida." };
+  const comp = alvo.competencia && /^\d{4}-\d{2}-01$/.test(alvo.competencia) ? alvo.competencia : null;
+  const filtro = alvo.documentos === "novos" ? isNull(documentosRecebidos.processadoEm)
+    : alvo.documentos && uuid.safeParse(alvo.documentos).success ? eq(documentosRecebidos.id, alvo.documentos)
+    : comp ? eq(ciclosMensais.competencia, comp) : null;
+  if (!filtro) return { erro: "Documento inválido." };
+  const docs = await db.select({ id: documentosRecebidos.id, nome: documentosRecebidos.nomeArquivo, path: documentosRecebidos.path })
+    .from(documentosRecebidos)
+    .innerJoin(ciclosMensais, eq(ciclosMensais.id, documentosRecebidos.cicloId))
+    .where(and(eq(documentosRecebidos.empresaId, empresaId), sql`lower(${documentosRecebidos.nomeArquivo}) ~ '\\.(xml|zip)$'`, filtro))
+    .orderBy(documentosRecebidos.createdAt)
+    .limit(MAX_DOCS_PORTAL);
+  const bucket = await bucketDocumentos();
+  const lidas: NotaDoArquivo[] = [];
+  const ignorados: Ignorado[] = [];
+  for (const d of docs) {
+    const { data, error } = await bucket.download(d.path);
+    if (error || !data) { ignorados.push({ arquivo: d.nome, motivo: "Não foi possível abrir o arquivo enviado" }); continue; }
+    const r = await lerArquivosDeNotas([{ nome: d.nome, bytes: new Uint8Array(await data.arrayBuffer()), documentoId: d.id }]);
+    lidas.push(...r.lidas);
+    ignorados.push(...r.ignorados);
+  }
+  return { ok: true, lidas, ignorados, documentos: docs.length };
 }

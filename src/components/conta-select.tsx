@@ -13,7 +13,7 @@ export type ContaOpcao = { id: string; codigo: string; nome: string; papel?: str
  * Combobox de conta (passe só analíticas ativas). Busca por código ou nome.
  * Controlado (`value` + `onChange`) ou não (`defaultValue`); com `name`, posta o id num input hidden.
  */
-export function ContaSelect({ contas, value, defaultValue, onChange, placeholder = "Selecione a conta", name, id, className }: {
+export function ContaSelect({ contas, value, defaultValue, onChange, placeholder = "Selecione a conta", name, id, className, disabled }: {
   contas: ContaOpcao[];
   value?: string | null;
   defaultValue?: string | null;
@@ -22,6 +22,7 @@ export function ContaSelect({ contas, value, defaultValue, onChange, placeholder
   name?: string;
   id?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
   const [interno, setInterno] = useState(defaultValue ?? null);
@@ -38,6 +39,7 @@ export function ContaSelect({ contas, value, defaultValue, onChange, placeholder
             variant="outline"
             role="combobox"
             aria-expanded={aberto}
+            disabled={disabled}
             className={cn("w-full min-w-0 justify-between font-normal", !sel && "text-muted-foreground", className)}
           />
         }
