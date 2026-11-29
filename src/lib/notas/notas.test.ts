@@ -216,3 +216,11 @@ describe("itens (base da sugestão de conta)", () => {
     expect(i.valor).toBe("10000.00");
   });
 });
+
+describe("zip enviado pelo cliente", () => {
+  it("descompactado acima do limite: erro (zip-bomb)", async () => {
+    const zip = montarZip([{ nome: "a.xml", dados: Buffer.alloc(50_000, 32), metodo: 8 }]);
+    await expect(lerZip(new Uint8Array(zip), { maxBytes: 10_000 })).rejects.toThrow(/grande demais/);
+    expect((await lerZip(new Uint8Array(zip), { maxBytes: 60_000 }))[0].dados.length).toBe(50_000);
+  });
+});

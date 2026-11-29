@@ -1,13 +1,14 @@
 "use client";
 
-import { Fragment, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, ChevronRight, FileWarning, Save, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, CopyCheck, FileWarning, Save, Sparkles, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
-import { chavesJaRegistradas, registrarNotas, type NotaInput } from "@/actions/titulos";
+import { marcarProcessado } from "@/actions/ciclo";
+import { chavesJaRegistradas, registrarNotas, sugerirContasNotas, type NotaInput, type NotaSugerirInput, type ResultadoNota } from "@/actions/titulos";
 import { ContaSelect, type ContaOpcao } from "@/components/conta-select";
-import { TablePanel } from "@/components/page-header";
+import { FilterField, TablePanel, Toolbar } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,27 +17,35 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fmtCompetencia, fmtData, fmtValor, primeiroDiaDoMes } from "@/lib/format";
 import {
-  contraparteDaNota, dataDaNota, direcaoDaNota, lerNota, marcarDuplicadas, parcelasDaNota, rotuloNota, type Direcao, type NotaLida,
+  contraparteDaNota, dataDaNota, direcaoDaNota, marcarDuplicadas, parcelasDaNota, rotuloNota, type Direcao, type NotaLida, type ParcelaNota,
 } from "@/lib/notas";
-import { decodificarXml } from "@/lib/notas/xml";
-import { lerZip } from "@/lib/notas/zip";
+import { lerArquivosDeNotas, type Ignorado, type NotaDoArquivo } from "@/lib/notas/arquivos";
+import { CONFIANCA_BAIXA, resumoItens, type SugestaoConta } from "@/lib/notas/sugestao";
 import { contasDeContrapartida } from "@/lib/operacoes";
 import { acharConta, NOMES_RETENCAO } from "@/lib/tributos";
 import type { LancPrevia } from "@/lib/operacoes";
+import { selectCls } from "../../bancos/mapeamento-csv";
 import { PreviaLancamentos } from "../../conciliacao/previa-lancamentos";
 import { previaNota } from "../previa-nota";
 
-type Ignorado = { arquivo: string; motivo: string };
 type Linha = {
-  id: string; arquivo: string; nota: NotaLida; direcao: Direcao | null; competencia: string; contaId: string | null;
+  id: string; arquivo: string; documentoId?: string; nota: NotaLida; direcao: Direcao | null; competencia: string; contaId: string | null;
+  /** De onde veio a conta: sugestão (histórico/regra/IA), "manual" (o contador escolheu), null = sem sugestão, undefined = ainda calculando. */
+  sugestao?: SugestaoConta | "manual" | null;
   /** Conta escolhida para "Outras retenções" (índice da retenção). */
   contasRet: Record<number, string | null>;
   marcada: boolean; duplicada: boolean; aberta: boolean; resultado?: { ok: boolean; texto: string };
 };
+type Fase = { rotulo: string; feitas: number; total: number } | null;
+type FiltroOrigem = "todas" | "historico" | "regra" | "ia" | "baixa" | "sem" | "manual";
 
-const MAX_BYTES = 25 * 1024 * 1024;
+const POR_SUGESTAO = 45; // notas por chamada (a action roda 3 lotes de 15 da IA em paralelo)
+const POR_REGISTRO = 50;
+const POR_CHAVES = 500;
+const fatias = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+const pct = (x: number) => x.toFixed(2).replace(".", ",");
 
-/** Receita padrão quando a empresa ainda não registrou nota: serviço ou mercadoria. */
+/** Receita padrão quando não há sugestão: a última usada na direção, senão serviço ou mercadoria (a pagar fica vazio). */
 function contaPadrao(contas: ContaOpcao[], lembradas: Record<Direcao, string | null>, d: Direcao | null, n: NotaLida) {
   if (!d) return null;
   if (lembradas[d]) return lembradas[d];
@@ -44,120 +53,260 @@ function contaPadrao(contas: ContaOpcao[], lembradas: Record<Direcao, string | n
   return acharConta(contas, { prefixo: "3.1", re: n.origem === "nfse" ? /^venda de servicos$/ : /^venda de mercadorias$/ })?.id ?? null;
 }
 
-export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas }: {
+const chaveContraparte = (l: Linha) => (l.direcao ? `${l.direcao}|${contraparteDaNota(l.nota, l.direcao).documento || contraparteDaNota(l.nota, l.direcao).nome}` : "");
+const baixa = (s: Linha["sugestao"]) => typeof s === "object" && s?.origem === "ia" && (s.confianca ?? 0) < CONFIANCA_BAIXA;
+
+function OrigemBadge({ s }: { s: Linha["sugestao"] }) {
+  if (s === undefined) return <Badge variant="muted">Sugerindo...</Badge>;
+  if (s === "manual") return null;
+  if (s === null) return <Badge variant="warning" title="Nem histórico, nem regra, nem IA: escolha a conta.">Sem sugestão</Badge>;
+  if (s.origem === "historico") return <Badge variant="info" title="Mesma conta da última nota desta contraparte">Histórico</Badge>;
+  if (s.origem === "regra") return <Badge variant="violet" title="Regra da empresa que casa com o nome/documento da contraparte">Regra</Badge>;
+  return <Badge variant={baixa(s) ? "warning" : "muted"} title={s.motivo}>IA {pct(s.confianca ?? 0)}</Badge>;
+}
+
+const paraSugerir = (n: NotaLida): NotaSugerirInput => ({
+  layout: n.layout, emitente: n.emitente, destinatario: n.destinatario, bruto: n.bruto,
+  retencoes: n.retencoes.map(({ tipo, valor }) => ({ tipo, valor })), itens: n.itens,
+});
+
+export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, iniciais }: {
   empresaId: string; cnpj: string; contas: ContaOpcao[]; fechados: string[]; lembradas: Record<Direcao, string | null>;
+  /** XMLs do portal já lidos no servidor (Documentos recebidos → Importar notas). */
+  iniciais?: { lidas: NotaDoArquivo[]; ignorados: Ignorado[]; documentos: number } | null;
 }) {
   const router = useRouter();
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [ignorados, setIgnorados] = useState<Ignorado[]>([]);
-  const [lendo, setLendo] = useState(false);
-  const [pendente, iniciar] = useTransition();
+  const [fase, setFase] = useState<Fase>(null);
+  const [errosIA, setErrosIA] = useState<string[]>([]);
+  const [resumo, setResumo] = useState<{ ok: number; dup: number; erros: { nota: string; arquivo: string; erro: string }[] } | null>(null);
+  const [fDir, setFDir] = useState<"todas" | Direcao>("todas");
+  const [fOrigem, setFOrigem] = useState<FiltroOrigem>("todas");
+  const ocupado = fase !== null;
   const set = (id: string, p: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.id === id ? { ...l, ...p } : l)));
 
-  async function escolher(files: FileList | null) {
-    if (!files?.length) return;
-    setLendo(true);
-    const lidas: { arquivo: string; nota: NotaLida }[] = [];
-    const fora: Ignorado[] = [];
-    const ler = (arquivo: string, bytes: Uint8Array) => {
+  async function sugerir(ls: Linha[]) {
+    const alvo = ls.filter((l) => l.direcao && !l.duplicada);
+    setErrosIA([]);
+    if (!alvo.length) return;
+    const erros = new Set<string>();
+    let feitas = 0;
+    setFase({ rotulo: "Sugerindo contas", feitas, total: alvo.length });
+    for (const lote of fatias(alvo, POR_SUGESTAO)) {
+      let r: { sugestoes: (SugestaoConta | null)[]; erros: string[] };
       try {
-        lidas.push({ arquivo, nota: lerNota(decodificarXml(bytes)) });
+        r = await sugerirContasNotas(empresaId, lote.map((l) => paraSugerir(l.nota)));
       } catch (e) {
-        fora.push({ arquivo, motivo: (e as Error).message });
+        r = { sugestoes: lote.map(() => null), erros: [(e as Error).message] };
       }
-    };
-    for (const f of Array.from(files)) {
-      if (f.size > MAX_BYTES) { fora.push({ arquivo: f.name, motivo: "Arquivo passa de 25 MB" }); continue; }
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      if (/\.zip$/i.test(f.name)) {
-        try {
-          const xs = (await lerZip(bytes)).filter((a) => /\.xml$/i.test(a.nome));
-          if (!xs.length) fora.push({ arquivo: f.name, motivo: "Nenhum XML dentro do .zip" });
-          for (const a of xs) ler(`${f.name} › ${a.nome}`, a.dados);
-        } catch (e) {
-          fora.push({ arquivo: f.name, motivo: (e as Error).message });
-        }
-      } else if (/\.xml$/i.test(f.name)) ler(f.name, bytes);
-      else fora.push({ arquivo: f.name, motivo: "Formato não suportado (use .xml ou .zip)" });
+      r.erros.forEach((e) => erros.add(e));
+      const porId = new Map(lote.map((l, i) => [l.id, r.sugestoes[i]]));
+      // o contador pode ter escolhido a conta enquanto a sugestão rodava: a escolha dele fica
+      setLinhas((atuais) => atuais.map((l) => {
+        if (!porId.has(l.id) || l.sugestao === "manual") return l;
+        const s = porId.get(l.id) ?? null;
+        return s ? { ...l, contaId: s.contaId, sugestao: s } : { ...l, sugestao: null };
+      }));
+      feitas += lote.length;
+      setFase({ rotulo: "Sugerindo contas", feitas, total: alvo.length });
     }
-    const existentes = new Set(await chavesJaRegistradas(empresaId, [...new Set(lidas.map((l) => l.nota.chave))]));
+    setErrosIA([...erros]);
+    setFase(null);
+  }
+
+  async function carregar(lidas: NotaDoArquivo[], fora: Ignorado[]) {
+    const chaves = [...new Set(lidas.map((l) => l.nota.chave))];
+    const existentes = new Set<string>();
+    for (const parte of fatias(chaves, POR_CHAVES)) for (const c of await chavesJaRegistradas(empresaId, parte)) existentes.add(c);
     const dups = marcarDuplicadas(lidas.map((l) => l.nota.chave), existentes);
-    const novas: Linha[] = lidas.map(({ arquivo, nota }, i) => {
+    const novas: Linha[] = lidas.map(({ arquivo, nota, documentoId }, i) => {
       const direcao = direcaoDaNota(nota, cnpj);
       const duplicada = dups[i];
       return {
-        id: `${i}-${arquivo}`, arquivo, nota, direcao, competencia: nota.competencia.slice(0, 7), contaId: contaPadrao(contas, lembradas, direcao, nota),
+        id: `${i}-${arquivo}`, arquivo, documentoId, nota, direcao, competencia: nota.competencia.slice(0, 7),
+        contaId: contaPadrao(contas, lembradas, direcao, nota), sugestao: direcao && !duplicada ? undefined : "manual",
         contasRet: {}, marcada: !!direcao && !duplicada, duplicada, aberta: false,
       };
     });
     setLinhas(novas);
     setIgnorados(fora);
-    setLendo(false);
+    setResumo(null);
+    await sugerir(novas);
   }
+
+  async function escolher(files: FileList | null) {
+    if (!files?.length) return;
+    setFase({ rotulo: "Lendo os arquivos", feitas: 0, total: files.length });
+    try {
+      const arquivos = await Promise.all(Array.from(files).map(async (f) => ({ nome: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
+      const { lidas, ignorados: fora } = await lerArquivosDeNotas(arquivos);
+      await carregar(lidas, fora);
+    } finally {
+      setFase(null);
+    }
+  }
+
+  const iniciou = useRef(false);
+  useEffect(() => {
+    if (!iniciais || iniciou.current) return;
+    iniciou.current = true;
+    void carregar(iniciais.lidas, iniciais.ignorados).finally(() => setFase(null));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem, com os XMLs que vieram do portal
+  }, []);
 
   /** Bloqueio da linha (não registra), ou null. */
   const bloqueio = (l: Linha) => {
     if (l.resultado?.ok) return "Registrada";
     if (!l.direcao) return "A empresa não é emitente nem destinatária";
     if (l.duplicada) return "Já registrada (mesma chave)";
-    if (fechados.includes(primeiroDiaDoMes(dataDaNota(l.nota.emissao, `${l.competencia}-01`)))) return `Mês ${l.competencia.split("-").reverse().join("/")} fechado`;
+    const mes = primeiroDiaDoMes(dataDaNota(l.nota.emissao, `${l.competencia}-01`));
+    if (fechados.includes(mes)) return `Mês ${mes.slice(5, 7)}/${mes.slice(0, 4)} fechado: reabra em Fechamento ou mude a competência`;
     return null;
   };
-  const calcular = (l: Linha): { previa: LancPrevia[] | string; novas: ContaOpcao[] } => {
+
+  // prévia e parcelas uma vez por linha (não a cada render de outra linha)
+  const calc = useMemo(() => new Map(linhas.map((l) => {
+    let parcelas: ParcelaNota[] = [], aviso: string | undefined, previa: LancPrevia[] | string, novas: ContaOpcao[] = [];
     try {
+      ({ parcelas, aviso } = parcelasDaNota(l.nota));
       if (!l.direcao) throw new Error("A empresa não é emitente nem destinatária desta nota.");
-      const { parcelas } = parcelasDaNota(l.nota);
-      return previaNota({
+      ({ previa, novas } = previaNota({
         tipo: l.direcao, contas, contaResultadoId: l.contaId, emissao: l.nota.emissao, competencia: `${l.competencia}-01`,
         contraparte: contraparteDaNota(l.nota, l.direcao).nome, rotulo: rotuloNota(l.nota.origem, l.nota.numero, l.nota.serie),
         retencoes: l.nota.retencoes.map((r, i) => ({ ...r, contaId: l.contasRet[i] ?? null })), parcelas,
-      });
+      }));
     } catch (e) {
-      return { previa: (e as Error).message, novas: [] };
+      previa = (e as Error).message;
     }
-  };
-  const montar = (l: Linha) => calcular(l).previa;
-  const prontas = linhas.filter((l) => l.marcada && !bloqueio(l));
-  const comErro = prontas.filter((l) => typeof montar(l) === "string");
+    return [l.id, { parcelas, aviso, previa, novas }] as const;
+  })), [linhas, contas]);
+  const porContraparte = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of linhas) if (l.direcao && !l.resultado?.ok) m.set(chaveContraparte(l), (m.get(chaveContraparte(l)) ?? 0) + 1);
+    return m;
+  }, [linhas]);
 
-  const registrar = () => iniciar(async () => {
-    const envio = prontas.filter((l) => typeof montar(l) !== "string");
-    const notas: NotaInput[] = envio.map((l) => ({
-      origem: l.nota.origem, numero: l.nota.numero, serie: l.nota.serie, emissao: l.nota.emissao,
-      competencia: l.competencia, emitente: l.nota.emitente, destinatario: l.nota.destinatario, bruto: l.nota.bruto,
-      retencoes: l.nota.retencoes.map((r, i) => ({ ...r, contaId: l.contasRet[i] ?? null })), contaResultadoId: l.contaId ?? "",
-      parcelas: parcelasDaNota(l.nota).parcelas, descricao: rotuloNota(l.nota.origem, l.nota.numero, l.nota.serie),
-    }));
-    const rs = await registrarNotas(empresaId, notas);
-    const porId = new Map(envio.map((l, i) => [l.id, rs[i]]));
-    setLinhas((ls) => ls.map((l) => {
+  const prontas = linhas.filter((l) => l.marcada && !bloqueio(l));
+  const comErro = prontas.filter((l) => typeof calc.get(l.id)?.previa === "string");
+  const envio = prontas.filter((l) => typeof calc.get(l.id)?.previa !== "string");
+
+  const visiveis = linhas.filter((l) => {
+    if (fDir !== "todas" && l.direcao !== fDir) return false;
+    const s = l.sugestao;
+    switch (fOrigem) {
+      case "todas": return true;
+      case "manual": return s === "manual" && !!l.direcao && !l.duplicada;
+      case "sem": return s === null;
+      case "baixa": return baixa(s);
+      default: return typeof s === "object" && s?.origem === fOrigem;
+    }
+  });
+  const contagem = (o: FiltroOrigem) => linhas.filter((l) => {
+    const s = l.sugestao;
+    return o === "sem" ? s === null : o === "baixa" ? baixa(s) : typeof s === "object" && s?.origem === o;
+  }).length;
+
+  async function registrar() {
+    const lista = envio;
+    const notas: NotaInput[] = lista.map((l) => {
+      const rotulo = rotuloNota(l.nota.origem, l.nota.numero, l.nota.serie);
+      const itens = resumoItens(l.nota.itens);
+      return {
+        origem: l.nota.origem, numero: l.nota.numero, serie: l.nota.serie, emissao: l.nota.emissao,
+        competencia: l.competencia, emitente: l.nota.emitente, destinatario: l.nota.destinatario, bruto: l.nota.bruto,
+        retencoes: l.nota.retencoes.map((r, i) => ({ ...r, contaId: l.contasRet[i] ?? null })), contaResultadoId: l.contaId ?? "",
+        parcelas: calc.get(l.id)!.parcelas, descricao: (itens ? `${rotulo}: ${itens}` : rotulo).slice(0, 200),
+      };
+    });
+    const rs: ResultadoNota[] = [];
+    setFase({ rotulo: "Registrando", feitas: 0, total: notas.length });
+    try {
+      for (const parte of fatias(notas, POR_REGISTRO)) {
+        try {
+          rs.push(...await registrarNotas(empresaId, parte));
+        } catch (e) {
+          rs.push(...parte.map(() => ({ erro: (e as Error).message || "Falha de rede ao registrar." })));
+        }
+        setFase({ rotulo: "Registrando", feitas: rs.length, total: notas.length });
+      }
+    } finally {
+      setFase(null);
+    }
+    const porId = new Map(lista.map((l, i) => [l.id, rs[i]]));
+    const final = linhas.map((l) => {
       const r = porId.get(l.id);
       if (!r) return l;
       if ("ok" in r) return { ...l, marcada: false, resultado: { ok: true, texto: r.titulos > 1 ? `Registrada (${r.titulos} títulos)` : "Registrada" } };
       if ("duplicada" in r) return { ...l, marcada: false, duplicada: true };
       return { ...l, resultado: { ok: false, texto: r.erro } };
-    }));
-    const ok = rs.filter((r) => "ok" in r).length, dup = rs.filter((r) => "duplicada" in r).length, err = rs.length - ok - dup;
+    });
+    setLinhas(final);
+    const erros = lista.flatMap((l, i) => {
+      const r = rs[i];
+      return "erro" in r ? [{ nota: rotuloNota(l.nota.origem, l.nota.numero, l.nota.serie), arquivo: l.arquivo, erro: r.erro }] : [];
+    });
+    const ok = rs.filter((r) => "ok" in r).length, dup = rs.filter((r) => "duplicada" in r).length;
+    setResumo({ ok, dup, erros });
     const comAdiant = rs.filter((r) => "ok" in r && r.adiantamento).length;
-    toast[err ? "error" : "success"](`${ok} nota(s) registrada(s)${dup ? `, ${dup} duplicada(s) pulada(s)` : ""}${err ? `, ${err} com erro` : ""}.`, {
+    toast[erros.length ? "error" : "success"](`${ok} nota(s) registrada(s)${dup ? `, ${dup} duplicada(s) pulada(s)` : ""}${erros.length ? `, ${erros.length} com erro` : ""}.`, {
       description: comAdiant ? `${comAdiant} com adiantamento em aberto da contraparte: compense em Títulos.` : undefined,
     });
+    // arquivo do portal com todas as notas resolvidas (registrada, duplicada ou de outra empresa) sai de "Novo"
+    const docs = new Set(final.flatMap((l) => (l.documentoId ? [l.documentoId] : [])));
+    for (const d of docs)
+      if (final.filter((l) => l.documentoId === d).every((l) => l.resultado?.ok || l.duplicada || !l.direcao)) await marcarProcessado(empresaId, d);
     router.refresh();
-  });
+  }
 
-  const aplicarConta = (d: Direcao, id: string) => setLinhas((ls) => ls.map((l) => (l.direcao === d && !l.resultado?.ok ? { ...l, contaId: id } : l)));
+  const idsVisiveis = new Set(visiveis.map((l) => l.id));
+  const aplicarConta = (d: Direcao, id: string) =>
+    setLinhas((ls) => ls.map((l) => (l.direcao === d && !l.resultado?.ok && idsVisiveis.has(l.id) ? { ...l, contaId: id, sugestao: "manual" } : l)));
+  const aplicarContraparte = (de: Linha) =>
+    setLinhas((ls) => ls.map((l) => (chaveContraparte(l) === chaveContraparte(de) && !l.resultado?.ok ? { ...l, contaId: de.contaId, sugestao: "manual" } : l)));
   const dirs = new Set(linhas.map((l) => l.direcao));
+  const marcaveis = visiveis.filter((l) => !bloqueio(l));
+  const idsMarcaveis = new Set(marcaveis.map((l) => l.id));
+  const todasMarcadas = marcaveis.length > 0 && marcaveis.every((l) => l.marcada);
 
   return (
     <div className="grid gap-4">
-      <div className="grid gap-2 rounded-xl border bg-card p-4 shadow-card">
-        <Label htmlFor="xmls">Arquivos XML ou .zip</Label>
-        <Input id="xmls" type="file" multiple accept=".xml,.zip,text/xml,application/xml,application/zip" disabled={lendo || pendente}
-          onChange={(e) => escolher(e.target.files)} />
+      {!iniciais && (
+        <div className="grid gap-2 rounded-xl border bg-card p-4 shadow-card">
+          <Label htmlFor="xmls">Arquivos XML ou .zip</Label>
+          <Input id="xmls" type="file" multiple accept=".xml,.zip,text/xml,application/xml,application/zip" disabled={ocupado}
+            onChange={(e) => escolher(e.target.files)} />
+          <p className="text-sm text-muted-foreground">
+            A direção sai do CNPJ: a empresa emitente/prestadora gera conta a receber; destinatária/tomadora, conta a pagar. A conta de cada
+            nota vem do histórico da contraparte, das regras da empresa ou da IA (pelos itens da nota). Nada é gravado antes de Registrar.
+          </p>
+        </div>
+      )}
+      {iniciais && (
         <p className="text-sm text-muted-foreground">
-          {lendo ? "Lendo os arquivos..." : "A direção sai do CNPJ: a empresa emitente/prestadora gera conta a receber; destinatária/tomadora, conta a pagar. Nada é gravado antes de Registrar."}
+          {iniciais.documentos} arquivo(s) enviado(s) pelo cliente no portal, {iniciais.lidas.length} nota(s) lida(s). A conta de cada nota vem do
+          histórico da contraparte, das regras da empresa ou da IA. Nada é gravado antes de Registrar.
         </p>
-      </div>
+      )}
+
+      {fase && (
+        <div className="grid gap-1.5 rounded-xl border bg-card p-3 text-sm shadow-card" role="status">
+          <span className="flex items-center gap-1.5 font-medium"><Sparkles className="size-4 text-primary" />{fase.rotulo}... {fase.feitas} de {fase.total}</span>
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div className="h-full bg-primary transition-all" style={{ width: `${fase.total ? Math.round((fase.feitas / fase.total) * 100) : 0}%` }} />
+          </div>
+        </div>
+      )}
+
+      {errosIA.length > 0 && (
+        <div className="rounded-lg border border-warning/25 bg-warning-soft p-3 text-sm text-warning">
+          <p className="flex items-center gap-1.5 font-medium"><TriangleAlert className="size-4" />Parte das notas ficou sem sugestão da IA</p>
+          <ul className="mt-1 grid gap-0.5 text-warning/90">{errosIA.map((e) => <li key={e}>{e}</li>)}</ul>
+          <Button size="sm" variant="outline" className="mt-2" disabled={ocupado} onClick={() => sugerir(linhas.filter((l) => l.sugestao === null))}>
+            <Sparkles />Tentar de novo as sem sugestão
+          </Button>
+        </div>
+      )}
 
       {ignorados.length > 0 && (
         <div className="grid gap-1 rounded-lg border border-warning/25 bg-warning-soft p-3 text-sm text-warning">
@@ -168,37 +317,74 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas }: 
         </div>
       )}
 
+      {resumo && (
+        <div className={cn("grid gap-1 rounded-lg border p-3 text-sm", resumo.erros.length ? "border-danger/25 bg-danger-soft text-danger" : "border-success/20 bg-success-soft text-success")} role="status">
+          <p className="font-medium">
+            {resumo.ok} nota(s) registrada(s){resumo.dup ? `, ${resumo.dup} duplicada(s) pulada(s)` : ""}{resumo.erros.length ? `, ${resumo.erros.length} com erro:` : "."}
+          </p>
+          {resumo.erros.length > 0 && (
+            <ul className="grid gap-0.5">
+              {resumo.erros.map((e) => <li key={e.arquivo}><span className="font-medium">{e.nota}</span> ({e.arquivo}): {e.erro}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+
       {linhas.length > 0 && (
         <>
-          <div className="flex flex-wrap items-end gap-3">
-            {(["receber", "pagar"] as const).filter((d) => dirs.has(d)).map((d) => (
-              <div key={d} className="grid w-80 gap-1.5">
-                <Label>Conta para todas {d === "receber" ? "a receber (receita)" : "a pagar (custo/despesa)"}</Label>
-                <ContaSelect contas={contasDeContrapartida(contas, d)} value={null} onChange={(id) => aplicarConta(d, id)} placeholder="Aplicar a todas..." />
-              </div>
+          <Toolbar className="mb-0">
+            <FilterField label="Direção">
+              <select value={fDir} onChange={(e) => setFDir(e.target.value as typeof fDir)} className={cn(selectCls, "w-40")}>
+                <option value="todas">Todas ({linhas.length})</option>
+                <option value="receber">A receber ({linhas.filter((l) => l.direcao === "receber").length})</option>
+                <option value="pagar">A pagar ({linhas.filter((l) => l.direcao === "pagar").length})</option>
+              </select>
+            </FilterField>
+            <FilterField label="Sugestão">
+              <select value={fOrigem} onChange={(e) => setFOrigem(e.target.value as FiltroOrigem)} className={cn(selectCls, "w-56")}>
+                <option value="todas">Todas</option>
+                <option value="baixa">Confiança baixa ({contagem("baixa")})</option>
+                <option value="sem">Sem sugestão ({contagem("sem")})</option>
+                <option value="historico">Histórico ({contagem("historico")})</option>
+                <option value="regra">Regra ({contagem("regra")})</option>
+                <option value="ia">IA ({contagem("ia")})</option>
+                <option value="manual">Escolhidas por você</option>
+              </select>
+            </FilterField>
+            {(["receber", "pagar"] as const).filter((d) => dirs.has(d) && (fDir === "todas" || fDir === d)).map((d) => (
+              <FilterField key={d} label={`Conta para as ${d === "receber" ? "a receber" : "a pagar"} visíveis`}>
+                <ContaSelect contas={contasDeContrapartida(contas, d)} value={null} onChange={(id) => aplicarConta(d, id)} placeholder="Aplicar a todas..." className="w-72" />
+              </FilterField>
             ))}
-          </div>
+          </Toolbar>
           <TablePanel className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-8" />
+                  <TableHead className="w-8">
+                    <Checkbox checked={todasMarcadas} disabled={!marcaveis.length} aria-label="Marcar todas as visíveis"
+                      onCheckedChange={(c) => setLinhas((ls) => ls.map((l) => (idsMarcaveis.has(l.id) ? { ...l, marcada: !!c } : l)))} />
+                  </TableHead>
                   <TableHead>Nota</TableHead>
                   <TableHead>Direção</TableHead>
                   <TableHead>Contraparte</TableHead>
                   <TableHead>Competência</TableHead>
                   <TableHead className="text-right">Valores</TableHead>
-                  <TableHead className="min-w-60">Conta</TableHead>
+                  <TableHead className="min-w-72">Conta</TableHead>
                   <TableHead>Situação</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {linhas.map((l) => {
+                {visiveis.length === 0 && (
+                  <TableRow><TableCell colSpan={8} className="py-6 text-center text-muted-foreground">Nenhuma nota neste filtro.</TableCell></TableRow>
+                )}
+                {visiveis.map((l) => {
                   const b = bloqueio(l);
-                  const { previa: prev, novas } = calcular(l);
-                  const { parcelas, aviso } = parcelasDaNota(l.nota);
+                  const { previa: prev, novas, parcelas, aviso } = calc.get(l.id)!;
                   const avisos = [...l.nota.avisos, ...(aviso ? [aviso] : [])];
                   const outra = l.direcao ? contraparteDaNota(l.nota, l.direcao) : l.nota.emitente;
+                  const mesmas = porContraparte.get(chaveContraparte(l)) ?? 0;
+                  const s = l.sugestao;
                   return (
                     <Fragment key={l.id}>
                       <TableRow className={cn(b && "text-muted-foreground")}>
@@ -211,12 +397,15 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas }: 
                             {rotuloNota(l.nota.origem, l.nota.numero, l.nota.serie)}
                           </button>
                           <span className="block truncate text-xs text-muted-foreground" title={l.arquivo}>{l.nota.layout} · {fmtData(l.nota.emissao)} · {l.arquivo}</span>
+                          {l.nota.itens.length > 0 && (
+                            <span className="block truncate text-xs text-muted-foreground" title={l.nota.itens.map((i) => i.descricao).join("\n")}>{resumoItens(l.nota.itens, 80)}</span>
+                          )}
                         </TableCell>
                         <TableCell>
                           {l.direcao ? <Badge variant={l.direcao === "receber" ? "success" : "info"}>{l.direcao === "receber" ? "A receber" : "A pagar"}</Badge> : <Badge variant="danger">Outra empresa</Badge>}
                         </TableCell>
                         <TableCell className="max-w-48">
-                          <span className="block truncate">{outra.nome || "(sem nome)"}</span>
+                          <span className="block truncate" title={outra.nome}>{outra.nome || "(sem nome)"}</span>
                           <span className="block text-xs text-muted-foreground tabular-nums">{outra.documento}</span>
                         </TableCell>
                         <TableCell>
@@ -231,13 +420,30 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas }: 
                             </span>
                           )}
                           <span className="block text-muted-foreground">
-                            {parcelas.length > 1 ? `${parcelas.length} parcelas, 1ª ${parcelas[0].vencimento ? fmtData(parcelas[0].vencimento) : "s/ venc."}` : parcelas[0].vencimento ? `vence ${fmtData(parcelas[0].vencimento)}` : ""}
+                            {parcelas.length > 1 ? `${parcelas.length} parcelas, 1ª ${parcelas[0].vencimento ? fmtData(parcelas[0].vencimento) : "s/ venc."}` : parcelas[0]?.vencimento ? `vence ${fmtData(parcelas[0].vencimento)}` : ""}
                           </span>
                         </TableCell>
                         <TableCell>
                           {l.direcao && (
-                            <ContaSelect contas={contasDeContrapartida(contas, l.direcao)} value={l.contaId} onChange={(id) => set(l.id, { contaId: id })}
-                              placeholder={l.direcao === "receber" ? "Receita" : "Custo/despesa"} />
+                            <div className="grid gap-1">
+                              <div className="flex items-center gap-1">
+                                <ContaSelect contas={contasDeContrapartida(contas, l.direcao)} value={l.contaId} onChange={(id) => set(l.id, { contaId: id, sugestao: "manual" })}
+                                  placeholder={l.direcao === "receber" ? "Receita" : "Custo/despesa"}
+                                  className={cn("min-w-0 flex-1", baixa(s) && "border-warning ring-2 ring-warning/30")} />
+                                {mesmas > 1 && l.contaId && !l.resultado?.ok && (
+                                  <Button size="icon-sm" variant="ghost" onClick={() => aplicarContraparte(l)}
+                                    title={`Aplicar esta conta às ${mesmas} notas de ${outra.nome || outra.documento}`} aria-label={`Aplicar esta conta às ${mesmas} notas desta contraparte`}>
+                                    <CopyCheck />
+                                  </Button>
+                                )}
+                              </div>
+                              {!l.duplicada && !l.resultado?.ok && (
+                                <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                                  <OrigemBadge s={s} />
+                                  {typeof s === "object" && s?.motivo && <span className={cn("truncate", baixa(s) && "text-warning")} title={s.motivo}>{s.motivo}</span>}
+                                </span>
+                              )}
+                            </div>
                           )}
                         </TableCell>
                         <TableCell className="text-xs">
@@ -263,6 +469,18 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas }: 
                           <TableCell colSpan={7} className="whitespace-normal">
                             <div className="grid max-w-3xl gap-3 py-2">
                               {avisos.map((a) => <p key={a} className="flex gap-1.5 text-sm text-warning"><TriangleAlert className="mt-0.5 size-4 shrink-0" />{a}</p>)}
+                              {l.nota.itens.length > 0 && (
+                                <ul className="grid gap-0.5 text-sm">
+                                  {l.nota.itens.map((i, k) => (
+                                    <li key={k}>
+                                      {i.descricao}
+                                      <span className="text-xs text-muted-foreground">
+                                        {i.cfop && ` · CFOP ${i.cfop}`}{i.ncm && ` · NCM ${i.ncm}`}{i.servico && ` · serviço ${i.servico}`}{i.valor && ` · R$ ${fmtValor(i.valor)}`}
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
                               {l.nota.retencoes.length > 0 && (
                                 <p className="text-sm">
                                   Bruto R$ {fmtValor(l.nota.bruto)} · {l.nota.retencoes.map((r) => `${NOMES_RETENCAO[r.tipo]} ${fmtValor(r.valor)}`).join(" · ")} · líquido R$ {fmtValor(l.nota.liquido)}
@@ -290,9 +508,9 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas }: 
           </TablePanel>
           <div className="flex flex-wrap items-center justify-end gap-3">
             {comErro.length > 0 && <span className="text-sm text-danger">{comErro.length} marcada(s) com pendência (veja a situação)</span>}
-            <Button onClick={registrar} disabled={pendente || prontas.length - comErro.length === 0}>
+            <Button onClick={registrar} disabled={ocupado || envio.length === 0}>
               <Save />
-              {pendente ? "Registrando..." : `Registrar ${prontas.length - comErro.length} nota(s)`}
+              {fase?.rotulo === "Registrando" ? "Registrando..." : `Registrar ${envio.length} nota(s)`}
             </Button>
           </div>
         </>
