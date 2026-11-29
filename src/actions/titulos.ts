@@ -123,6 +123,8 @@ export async function registrarNotas(empresaId: string, notas: NotaInput[]): Pro
   if (!uuid.safeParse(empresaId).success) return notas.map(() => ({ erro: "Empresa inválida." }));
   if (notas.length > 200) return notas.map(() => ({ erro: "Até 200 notas por vez." }));
   const cnpj = await cnpjDa(empresaId);
+  // registrar nota não cria adiantamento: a lista vale para o lote todo
+  const adiantamentos = await listarAdiantamentos(db, empresaId);
   const out: ResultadoNota[] = [];
   for (const bruta of notas) {
     const r = notaSchema.safeParse(bruta);
@@ -139,7 +141,7 @@ export async function registrarNotas(empresaId: string, notas: NotaInput[]): Pro
         contaResultadoId: n.contaResultadoId, parcelas: n.parcelas, descricao: n.descricao, usuarioId: user.id,
       }));
       const parte = contraparteDaNota(n, tipo);
-      out.push({ ok: true, titulos: ts.length, adiantamento: await temAdiantamento(empresaId, tipo, { contraparte: parte.nome, contraparteDocumento: parte.documento }) });
+      out.push({ ok: true, titulos: ts.length, adiantamento: adiantamentosDoTitulo({ tipo, contraparte: parte.nome, contraparteDocumento: parte.documento }, adiantamentos).length > 0 });
     } catch (e) {
       out.push(e instanceof NotaDuplicada || ehUnica(e) ? { duplicada: true } : { erro: mensagem(e, "Erro ao registrar a nota.") });
     }

@@ -116,6 +116,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
   }
 
   async function carregar(lidas: NotaDoArquivo[], fora: Ignorado[]) {
+    setFase({ rotulo: "Conferindo notas já registradas", feitas: 0, total: lidas.length });
     const chaves = [...new Set(lidas.map((l) => l.nota.chave))];
     const existentes = new Set<string>();
     for (const parte of fatias(chaves, POR_CHAVES)) for (const c of await chavesJaRegistradas(empresaId, parte)) existentes.add(c);
@@ -241,6 +242,10 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
       if ("duplicada" in r) return { ...l, marcada: false, duplicada: true };
       return { ...l, resultado: { ok: false, texto: r.erro } };
     });
+    // arquivo do portal com todas as notas resolvidas (registrada, duplicada ou de outra empresa) sai de "Novo"
+    const docs = new Set(final.flatMap((l) => (l.documentoId ? [l.documentoId] : [])));
+    for (const d of docs)
+      if (final.filter((l) => l.documentoId === d).every((l) => l.resultado?.ok || l.duplicada || !l.direcao)) await marcarProcessado(empresaId, d);
     setLinhas(final);
     const erros = lista.flatMap((l, i) => {
       const r = rs[i];
@@ -252,10 +257,6 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
     toast[erros.length ? "error" : "success"](`${ok} nota(s) registrada(s)${dup ? `, ${dup} duplicada(s) pulada(s)` : ""}${erros.length ? `, ${erros.length} com erro` : ""}.`, {
       description: comAdiant ? `${comAdiant} com adiantamento em aberto da contraparte: compense em Títulos.` : undefined,
     });
-    // arquivo do portal com todas as notas resolvidas (registrada, duplicada ou de outra empresa) sai de "Novo"
-    const docs = new Set(final.flatMap((l) => (l.documentoId ? [l.documentoId] : [])));
-    for (const d of docs)
-      if (final.filter((l) => l.documentoId === d).every((l) => l.resultado?.ok || l.duplicada || !l.direcao)) await marcarProcessado(empresaId, d);
     router.refresh();
   }
 
@@ -366,17 +367,16 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
                       onCheckedChange={(c) => setLinhas((ls) => ls.map((l) => (idsMarcaveis.has(l.id) ? { ...l, marcada: !!c } : l)))} />
                   </TableHead>
                   <TableHead>Nota</TableHead>
-                  <TableHead>Direção</TableHead>
                   <TableHead>Contraparte</TableHead>
                   <TableHead>Competência</TableHead>
                   <TableHead className="text-right">Valores</TableHead>
-                  <TableHead className="min-w-72">Conta</TableHead>
+                  <TableHead className="min-w-64">Conta</TableHead>
                   <TableHead>Situação</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {visiveis.length === 0 && (
-                  <TableRow><TableCell colSpan={8} className="py-6 text-center text-muted-foreground">Nenhuma nota neste filtro.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="py-6 text-center text-muted-foreground">Nenhuma nota neste filtro.</TableCell></TableRow>
                 )}
                 {visiveis.map((l) => {
                   const b = bloqueio(l);
@@ -401,15 +401,15 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
                             <span className="block truncate text-xs text-muted-foreground" title={l.nota.itens.map((i) => i.descricao).join("\n")}>{resumoItens(l.nota.itens, 80)}</span>
                           )}
                         </TableCell>
-                        <TableCell>
-                          {l.direcao ? <Badge variant={l.direcao === "receber" ? "success" : "info"}>{l.direcao === "receber" ? "A receber" : "A pagar"}</Badge> : <Badge variant="danger">Outra empresa</Badge>}
-                        </TableCell>
-                        <TableCell className="max-w-48">
+                        <TableCell className="max-w-52">
                           <span className="block truncate" title={outra.nome}>{outra.nome || "(sem nome)"}</span>
-                          <span className="block text-xs text-muted-foreground tabular-nums">{outra.documento}</span>
+                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                            {l.direcao ? <Badge variant={l.direcao === "receber" ? "success" : "info"}>{l.direcao === "receber" ? "A receber" : "A pagar"}</Badge> : <Badge variant="danger">Outra empresa</Badge>}
+                            {outra.documento}
+                          </span>
                         </TableCell>
                         <TableCell>
-                          <Input type="month" value={l.competencia} onChange={(e) => e.target.value && set(l.id, { competencia: e.target.value })} className="h-8 w-40" aria-label="Competência" disabled={!!l.resultado?.ok} />
+                          <Input type="month" value={l.competencia} onChange={(e) => e.target.value && set(l.id, { competencia: e.target.value })} className="h-8 w-44" aria-label="Competência" disabled={!!l.resultado?.ok} />
                         </TableCell>
                         <TableCell className="text-right text-xs whitespace-nowrap tabular-nums">
                           <span className="block text-sm font-medium">{fmtValor(l.nota.liquido)}</span>
@@ -424,7 +424,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
                           </span>
                         </TableCell>
                         <TableCell>
-                          {l.direcao && (
+                          {l.direcao && !l.duplicada && (
                             <div className="grid gap-1">
                               <div className="flex items-center gap-1">
                                 <ContaSelect contas={contasDeContrapartida(contas, l.direcao)} value={l.contaId} onChange={(id) => set(l.id, { contaId: id, sugestao: "manual" })}
@@ -437,7 +437,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
                                   </Button>
                                 )}
                               </div>
-                              {!l.duplicada && !l.resultado?.ok && (
+                              {!l.resultado?.ok && (
                                 <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                                   <OrigemBadge s={s} />
                                   {typeof s === "object" && s?.motivo && <span className={cn("truncate", baixa(s) && "text-warning")} title={s.motivo}>{s.motivo}</span>}
@@ -446,7 +446,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
                             </div>
                           )}
                         </TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="max-w-48 min-w-36 text-xs whitespace-normal">
                           {l.resultado ? (
                             <span className={l.resultado.ok ? "text-success" : "text-danger"}>{l.resultado.texto}</span>
                           ) : b ? (
@@ -466,7 +466,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
                       {l.aberta && (
                         <TableRow>
                           <TableCell />
-                          <TableCell colSpan={7} className="whitespace-normal">
+                          <TableCell colSpan={6} className="whitespace-normal">
                             <div className="grid max-w-3xl gap-3 py-2">
                               {avisos.map((a) => <p key={a} className="flex gap-1.5 text-sm text-warning"><TriangleAlert className="mt-0.5 size-4 shrink-0" />{a}</p>)}
                               {l.nota.itens.length > 0 && (
@@ -507,6 +507,9 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, lembradas, in
             </Table>
           </TablePanel>
           <div className="flex flex-wrap items-center justify-end gap-3">
+            {(fDir !== "todas" || fOrigem !== "todas") && envio.length > 0 && (
+              <span className="text-sm text-muted-foreground">Registra todas as marcadas, inclusive as fora do filtro.</span>
+            )}
             {comErro.length > 0 && <span className="text-sm text-danger">{comErro.length} marcada(s) com pendência (veja a situação)</span>}
             <Button onClick={registrar} disabled={ocupado || envio.length === 0}>
               <Save />
