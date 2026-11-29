@@ -8,6 +8,8 @@ import { empresas } from "@/db/schema";
 import { cents, fromCents, parseValorBR } from "@/lib/format";
 import { chaveDocumento, contraparteDaNota, direcaoDaNota, documento } from "@/lib/notas";
 import { chavesRegistradas, NotaDuplicada, registrarNota } from "@/lib/notas/registro";
+import { LOTE_IA_NOTAS, sugerirContasDasNotas } from "@/lib/notas/sugerir";
+import type { SugestaoConta } from "@/lib/notas/sugestao";
 import type { MovimentoCurtoPrazo } from "@/lib/parcelamentos";
 import { cancelarParcelamento, criarParcelamento, transferirParaCurtoPrazo } from "@/lib/parcelamentos-registro";
 import { cancelarTitulo, criarTitulo } from "@/lib/titulos";
@@ -240,4 +242,36 @@ export async function desfazerCompensacaoAction(empresaId: string, lancamentoId:
   }
   revalidatePath(`/e/${empresaId}`, "layout");
   return { ok: true };
+}
+
+// ---------- sugestão de conta das notas importadas ----------
+
+const itemNotaSchema = z.object({
+  descricao: z.string().max(2000).transform((s) => s.slice(0, 600)),
+  cfop: z.string().max(10).optional(), ncm: z.string().max(12).optional(), servico: z.string().max(120).optional(), valor: z.string().max(20).optional(),
+});
+const notaSugerirSchema = z.object({
+  layout: z.string().max(20), emitente: parteSchema, destinatario: parteSchema.nullable(), bruto: z.string().max(20),
+  retencoes: z.array(z.object({ tipo: z.enum(TIPOS_RETENCAO), valor: z.string().max(20) })).max(10),
+  itens: z.array(itemNotaSchema).max(200).transform((is) => is.slice(0, 20)),
+});
+export type NotaSugerirInput = z.input<typeof notaSugerirSchema>;
+
+/**
+ * Conta sugerida para cada nota da revisão (histórico da contraparte > regra > IA), na ordem recebida; null = sem
+ * sugestão (empresa não é parte da nota, ou a IA não respondeu). A direção é recalculada pelo CNPJ da empresa.
+ */
+export async function sugerirContasNotas(empresaId: string, notas: NotaSugerirInput[]): Promise<{ sugestoes: (SugestaoConta | null)[]; erros: string[] }> {
+  await requireUser();
+  const r = z.array(notaSugerirSchema).max(LOTE_IA_NOTAS * 4).safeParse(notas);
+  if (!uuid.safeParse(empresaId).success || !r.success) return { sugestoes: notas.map(() => null), erros: ["Dados inválidos."] };
+  const cnpj = await cnpjDa(empresaId);
+  const alvo = r.data.map((n, i) => ({ n, i, direcao: direcaoDaNota(n, cnpj) }));
+  const com = alvo.filter((x) => x.direcao);
+  const { sugestoes, erros } = await sugerirContasDasNotas(empresaId, com.map(({ n, direcao }) => ({
+    direcao: direcao!, contraparte: contraparteDaNota(n, direcao!), layout: n.layout, bruto: n.bruto, retencoes: n.retencoes, itens: n.itens,
+  })));
+  const out: (SugestaoConta | null)[] = r.data.map(() => null);
+  com.forEach((x, k) => (out[x.i] = sugestoes[k]));
+  return { sugestoes: out, erros };
 }
