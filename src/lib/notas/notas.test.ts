@@ -199,3 +199,20 @@ function montarZip(arqs: { nome: string; dados: Buffer; metodo: number }[]) {
   e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(arqs.length, 8); e.writeUInt16LE(arqs.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
   return Buffer.concat([...locais, cd, e]);
 }
+
+describe("itens (base da sugestão de conta)", () => {
+  it("NF-e: xProd, CFOP, NCM e valor de cada det", () => {
+    expect(lerNota(fx("nfe_55_duplicatas.xml")).itens).toEqual([{ descricao: "Notebook", cfop: "5102", ncm: "84713012", valor: "3000.00" }]);
+  });
+  it("NFS-e nacional: xDescServ e códigos (tributação nacional, NBS)", () => {
+    expect(lerNota(fx("nfse_nacional_v100.xml")).itens).toEqual([
+      { descricao: "Desenvolvimento de software sob encomenda - competência 03/2026", servico: "010101 / NBS 115021000", valor: "10000.00" },
+    ]);
+  });
+  it.each(["abrasf_204_compnfse.xml", "abrasf_202_compnfse.xml", "abrasf_100_compnfse.xml"])("ABRASF %s: Discriminacao e item da lista", (f) => {
+    const [i] = lerNota(fx(f)).itens;
+    expect(i.descricao).toBe("Desenvolvimento de software sob encomenda - competencia 03/2026");
+    expect(i.servico).toMatch(/^0?1\.01/);
+    expect(i.valor).toBe("10000.00");
+  });
+});

@@ -12,6 +12,8 @@ export type Parte = { documento: string; nome: string };
 export type Duplicata = { numero: string; vencimento: string | null; valor: string };
 export type RetencaoNota = { tipo: TipoRetencao; valor: string };
 export type OrigemNota = "nfe" | "nfse";
+/** O que a nota vende/presta: NF-e det/prod (xProd, CFOP, NCM); NFS-e discriminação + códigos do serviço. Base da sugestão de conta. */
+export type ItemNota = { descricao: string; cfop?: string; ncm?: string; servico?: string; valor?: string };
 export type NotaLida = {
   origem: OrigemNota;
   layout: "NF-e" | "NFS-e Nacional" | "NFS-e ABRASF";
@@ -33,6 +35,7 @@ export type NotaLida = {
   /** Bruto − retenções: o que o banco movimenta. */
   liquido: string;
   retencoes: RetencaoNota[]; duplicatas: Duplicata[];
+  itens: ItemNota[];
   /** Pontos para o contador conferir na revisão. */
   avisos: string[];
 };
@@ -44,6 +47,8 @@ const dinheiro = (s: string) => (s && Number.isFinite(Number(s)) ? fromCents(cen
 const c = (s: string) => cents(dinheiro(s));
 const docDe = (n: No | undefined) =>
   documento(txt(n, "CNPJ") || txt(n, "CPF") || txt(n, "CpfCnpj", "Cnpj") || txt(n, "CpfCnpj", "Cpf") || txt(n, "Cnpj") || txt(n, "Cpf"));
+/** Campos vazios saem (JSON enxuto para a action e o prompt). */
+const item = (i: ItemNota) => Object.fromEntries(Object.entries(i).filter(([, v]) => v)) as ItemNota;
 const somaRet = (rs: RetencaoNota[]) => rs.reduce((s, r) => s + cents(r.valor), 0);
 const ret = (pares: [TipoRetencao, number][]): RetencaoNota[] =>
   pares.filter(([, v]) => v > 0).map(([tipo, v]) => ({ tipo, valor: fromCents(v) }));
@@ -102,6 +107,8 @@ function lerNfe(raiz: No): NotaLida {
     destinatario: dest ? { documento: docDe(dest) || documento(txt(dest, "idEstrangeiro")), nome: txt(dest, "xNome") } : null,
     bruto: fromCents(bruto), liquido: fromCents(bruto - somaRet(retencoes)), retencoes,
     duplicatas: todos(no(inf, "cobr"), "dup").map((d) => ({ numero: txt(d, "nDup"), vencimento: data(txt(d, "dVenc")) || null, valor: dinheiro(txt(d, "vDup")) })),
+    itens: todos(inf, "det").map((d) => no(d, "prod")).map((p) =>
+      item({ descricao: txt(p, "xProd"), cfop: txt(p, "CFOP"), ncm: txt(p, "NCM"), valor: txt(p, "vProd") && dinheiro(txt(p, "vProd")) })),
     avisos,
   };
 }
@@ -149,6 +156,8 @@ function lerNfseNacional(raiz: No): NotaLida {
   const prestDoc = docDe(prest) || docDe(emit);
   const emissao = data(txt(dps, "dhEmi"));
   const compet = data(txt(dps, "dCompet"));
+  const cServ = no(dps, "serv", "cServ");
+  const nbs = txt(cServ, "cNBS");
   return {
     origem: "nfse", layout: "NFS-e Nacional",
     chave: chaveDocumento(prestDoc, null, txt(inf, "nNFSe")), chaveAcesso: documento((inf.attrs.Id ?? "").replace(/^NFS/, "")) || null,
@@ -156,6 +165,7 @@ function lerNfseNacional(raiz: No): NotaLida {
     emitente: { documento: prestDoc, nome: (txt(dps, "tpEmit") === "1" || !txt(dps, "tpEmit") ? txt(emit, "xNome") : "") || txt(prest, "xNome") },
     destinatario: toma ? { documento: docDe(toma), nome: txt(toma, "xNome") } : null,
     bruto: fromCents(bruto), liquido: fromCents(bruto - somaRet(retencoes)), retencoes, duplicatas: [], avisos,
+    itens: cServ ? [item({ descricao: txt(cServ, "xDescServ"), servico: [txt(cServ, "cTribNac"), txt(cServ, "cTribMun"), nbs && `NBS ${nbs}`].filter(Boolean).join(" / "), valor: fromCents(bruto) })] : [],
   };
 }
 
@@ -188,6 +198,7 @@ function lerAbrasf(inf: No): NotaLida {
     emitente: { documento: prestDoc, nome: txt(prestador, "RazaoSocial") },
     destinatario: tom ? { documento: docDe(no(tom, "IdentificacaoTomador")), nome: txt(tom, "RazaoSocial") } : null,
     bruto: fromCents(bruto), liquido: fromCents(bruto - somaRet(retencoes)), retencoes, duplicatas: [], avisos,
+    itens: servico ? [item({ descricao: txt(servico, "Discriminacao"), servico: [txt(servico, "ItemListaServico"), txt(servico, "CodigoTributacaoMunicipio")].filter(Boolean).join(" / "), valor: fromCents(bruto) })] : [],
   };
 }
 
