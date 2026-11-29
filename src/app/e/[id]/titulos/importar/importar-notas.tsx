@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, CopyCheck, FileWarning, Save, Sparkles, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -144,27 +144,28 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
   }
 
   // A cada vez que a tela aparece (também ao voltar para ela: o Next guarda a rota escondida com o estado), lê de novo
-  // os XMLs do portal: "novos" muda quando o cliente envia mais. Montagem descartada (StrictMode, saiu antes) não carrega.
+  // os XMLs do portal: "novos" muda quando o cliente envia mais. Leitura ou registro ainda rodando (saiu e voltou no meio,
+  // StrictMode): não recomeça, a execução em andamento termina de preencher a tela.
+  const emAndamento = useRef(false);
   useEffect(() => {
-    if (!portal) return;
-    let vivo = true;
+    if (!portal || emAndamento.current) return;
+    emAndamento.current = true;
     setLinhas([]); setIgnorados([]); setResumo(null); setDoPortal(null); setErrosIA([]);
     setFase({ rotulo: "Lendo os arquivos enviados pelo cliente", feitas: 0, total: 1 });
     void (async () => {
       try {
         const r = await lerNotasDoPortal(empresaId, portal);
-        if (!vivo) return;
         if ("erro" in r) { toast.error(r.erro); return; }
         setDoPortal({ documentos: r.documentos, lidas: r.lidas.length });
         await carregar(r.lidas, r.ignorados);
       } catch (e) {
-        if (vivo) toast.error(`Não foi possível ler os arquivos do portal: ${(e as Error).message}`);
+        toast.error(`Não foi possível ler os arquivos do portal: ${(e as Error).message}`);
       } finally {
-        if (vivo) setFase(null);
+        emAndamento.current = false;
+        setFase(null);
       }
     })();
-    return () => { vivo = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- uma leitura por montagem, com os XMLs que vieram do portal
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- uma leitura por vez que a tela aparece, com os XMLs do portal
   }, []);
 
   /** Bloqueio da linha (não registra), ou null. */
@@ -232,6 +233,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
       };
     });
     const rs: ResultadoNota[] = [];
+    emAndamento.current = true; // voltar à tela no meio do registro não relê o portal por cima
     setFase({ rotulo: "Registrando", feitas: 0, total: notas.length });
     for (const parte of fatias(notas, POR_REGISTRO)) {
       try {
@@ -265,6 +267,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
         avisoPortal = (e as Error).message;
       }
     }
+    emAndamento.current = false;
     setFase(null);
     setLinhas((ls) => ls.map(juntar));
     const erros = lista.flatMap((l, i) => {
