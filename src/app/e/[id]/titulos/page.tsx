@@ -63,9 +63,9 @@ async function Titulos({ params, searchParams }: PageProps<"/e/[id]/titulos">) {
     );
   const acoes = (
     <>
-      <Link href={`/e/${id}/titulos/importar`} className={buttonVariants({ variant: "outline" })}>
+      <Link href={`/e/${id}/titulos/importar`} className={buttonVariants()} title="NF-e e NFS-e em XML, vários de uma vez ou em .zip, com a conta sugerida">
         <FileUp />
-        Importar XML
+        Importar notas fiscais (XML)
       </Link>
       <NotaDialog empresaId={id} cnpj={empresa.cnpj} contas={todas} fechados={fechados} lembradas={lembradas} tipoInicial={tipo} />
       {porTitulo && <TituloDialog key={tipo} empresaId={id} tipo={tipo} contas={contas} />}
@@ -99,7 +99,7 @@ async function Titulos({ params, searchParams }: PageProps<"/e/[id]/titulos">) {
         <EmptyState
           icon={Receipt}
           title={`Nenhum título ${ABAS[aba].toLowerCase()}`}
-          hint="Importe o XML das notas, cadastre a nota manualmente ou anexe a guia no Fechamento. A baixa acontece na conciliação."
+          hint={<>Tem as notas do ano? <Link href={`/e/${id}/titulos/importar`} className="font-medium text-primary underline-offset-4 hover:underline">Importe os XMLs em lote</Link> (vários ou um .zip): a conta de cada nota vem sugerida. Ou cadastre a nota à mão, ou anexe a guia no Fechamento. A baixa acontece na conciliação.</>}
           action={<TituloDialog key={`vazio-${tipo}`} empresaId={id} tipo={tipo} contas={contas} />}
         />
       ) : (

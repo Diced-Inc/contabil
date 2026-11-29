@@ -133,6 +133,9 @@ export const TIPOS_DOCUMENTO: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
+  // notas fiscais: MIMEs que o bucket já aceita (o Storage valida o Content-Type do envio)
+  xml: "text/plain",
+  zip: "application/octet-stream",
 };
 export const MAX_DOCUMENTO = 10 * 1024 * 1024;
 export const extensao = (nome: string) => (nome.includes(".") ? nome.toLowerCase().split(".").pop()! : "");

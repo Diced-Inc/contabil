@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { fmtTamanho, MAX_DOCUMENTO, mimeDocumento } from "@/lib/ciclo";
 import { createClient } from "@/supabase/client";
 
-const ACCEPT = ".ofx,.csv,.pdf,.png,.jpg,.jpeg";
+const ACCEPT = ".ofx,.csv,.pdf,.png,.jpg,.jpeg,.xml,.zip";
 const selectCls =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
@@ -98,7 +98,7 @@ export function EnvioExtratos({ empresaId, contas, onEnviado }: PropsEnvio & { o
           <CloudUpload className="size-5" />
         </span>
         <span className="text-sm font-semibold text-foreground">Arraste os arquivos aqui ou clique para escolher</span>
-        <span className="text-xs text-muted-foreground">Extratos em OFX, CSV ou PDF, e fotos (PNG/JPG). Até 10 MB cada.</span>
+        <span className="text-xs text-muted-foreground">Extratos em OFX, CSV ou PDF, notas fiscais em XML (ou um .zip com os XMLs) e fotos (PNG/JPG). Até 10 MB cada.</span>
       </button>
       <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => (adicionar(e.target.files), (e.target.value = ""))} />
 

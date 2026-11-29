@@ -121,7 +121,7 @@ export async function prepararEnvio(empresaId: string, arquivos: { nome: string;
   const r = arquivosSchema.safeParse(arquivos);
   if (!r.success) return { erro: r.error.issues[0].message };
   for (const a of r.data) {
-    if (!mimeDocumento(a.nome)) return { erro: `${a.nome}: formato não aceito (use OFX, CSV, PDF, PNG ou JPG).` };
+    if (!mimeDocumento(a.nome)) return { erro: `${a.nome}: formato não aceito (use OFX, CSV, PDF, XML, ZIP, PNG ou JPG).` };
     if (a.tamanho > MAX_DOCUMENTO) return { erro: `${a.nome}: maior que 10 MB.` };
   }
   const competencia = competenciaAtual(hoje());

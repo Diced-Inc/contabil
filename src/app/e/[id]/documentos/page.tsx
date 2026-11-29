@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
 import { and, count, desc, eq, sql } from "drizzle-orm";
-import { CheckCircle2, FileText, FileUp, Inbox, Landmark, MailOpen, MessageSquareText, Upload } from "lucide-react";
+import { CheckCircle2, FileCode, FileText, FileUp, Inbox, Landmark, MailOpen, MessageSquareText, Upload } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -19,15 +19,17 @@ import { DocumentoAcoes } from "./documento-acoes";
 export const maxDuration = 300;
 
 const TZ = "America/Sao_Paulo";
-const DESCRICAO = "Extratos e arquivos que o cliente enviou pelo portal. Clique em Importar para lançar o extrato, como em Bancos.";
+const DESCRICAO = "Extratos, notas fiscais e arquivos que o cliente enviou pelo portal. Importar lança o extrato, como em Bancos; Importar notas leva os XMLs para os títulos.";
 const TITULO = "Documentos recebidos";
 
 /** Como os arquivos chegam aqui, para o estado vazio. */
 const PASSOS = [
   { icone: MailOpen, texto: "Todo mês o cliente recebe o pedido por e-mail." },
-  { icone: FileUp, texto: "Ele envia os extratos (OFX, CSV ou PDF) pelo portal." },
+  { icone: FileUp, texto: "Ele envia os extratos (OFX, CSV ou PDF) e as notas fiscais (XML ou .zip) pelo portal." },
   { icone: Upload, texto: "Os arquivos chegam aqui e você clica em Importar." },
 ];
+/** XML de nota ou .zip de XMLs: vai para Títulos > Importar notas. */
+const ehNota = (nome: string) => ["xml", "zip"].includes(extensao(nome));
 const quando = (d: Date) =>
   d.toLocaleString("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -64,10 +66,25 @@ async function Documentos({ params }: PageProps<"/e/[id]/documentos">) {
   ]);
 
   const grupos = Map.groupBy(docs, (d) => d.competencia);
+  const xmlsNovos = docs.filter((d) => ehNota(d.nome) && !d.processadoEm).length;
+  const importar = `/e/${id}/titulos/importar`;
 
   return (
     <>
-      <PageHeader title={TITULO} description={DESCRICAO} />
+      <PageHeader title={TITULO} description={DESCRICAO} actions={
+        <>
+          {xmlsNovos > 0 && (
+            <Link href={`${importar}?documentos=novos`} className={buttonVariants()}>
+              <FileCode />
+              Importar {xmlsNovos} {xmlsNovos === 1 ? "arquivo de notas novo" : "arquivos de notas novos"}
+            </Link>
+          )}
+          <Link href={importar} className={buttonVariants({ variant: xmlsNovos ? "outline" : "default" })} title="Você mesmo envia os XMLs (vários ou um .zip): a conta de cada nota vem sugerida.">
+            <FileUp />
+            Importar notas fiscais (XML)
+          </Link>
+        </>
+      } />
       {docs.length > 0 && contas.length === 0 && (
         <Alert className="mb-4">
           <Landmark />
@@ -113,6 +130,7 @@ async function Documentos({ params }: PageProps<"/e/[id]/documentos">) {
         <div className="grid gap-6">
           {[...grupos].map(([competencia, lista]) => {
             const novos = lista.filter((d) => !d.processadoEm).length;
+            const xmls = lista.filter((d) => ehNota(d.nome)).length;
             const st = STATUS_CICLO[lista[0].statusCiclo];
             return (
               <section key={competencia}>
@@ -123,6 +141,11 @@ async function Documentos({ params }: PageProps<"/e/[id]/documentos">) {
                     {lista.length} {lista.length === 1 ? "arquivo" : "arquivos"}
                     {novos > 0 && <> · {novos} {novos === 1 ? "novo" : "novos"}</>}
                   </span>
+                  {xmls > 1 && (
+                    <Link href={`${importar}?competencia=${competencia}`} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+                      Importar os {xmls} arquivos de notas deste mês
+                    </Link>
+                  )}
                 </div>
                 <TablePanel>
                   <Table>
@@ -173,6 +196,13 @@ async function Documentos({ params }: PageProps<"/e/[id]/documentos">) {
                           </TableCell>
                           <TableCell className="pr-3">
                             <div className="flex justify-end gap-1.5">
+                              {ehNota(d.nome) && (
+                                <Link href={`${importar}?documentos=${d.id}`} title="Lê as notas deste arquivo e abre a revisão, com a conta de cada nota sugerida."
+                                  className={buttonVariants({ size: "sm", variant: d.processadoEm ? "outline" : "default" })}>
+                                  <FileCode />
+                                  {d.processadoEm ? "Importar notas de novo" : "Importar notas"}
+                                </Link>
+                              )}
                               <DocumentoAcoes
                                 empresaId={id}
                                 documento={{ id: d.id, nome: d.nome, contaId: d.contaId, processado: !!d.processadoEm }}
