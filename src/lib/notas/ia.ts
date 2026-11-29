@@ -16,6 +16,7 @@ Para cada nota da lista, escolha a conta de contrapartida do reconhecimento:
 Clientes e Fornecedores são a conta do próprio título e não estão na lista: nunca as sugira.
 Atenção ao CFOP: na nota recebida ele é o CFOP de saída do fornecedor (5.xxx/6.xxx, ex. 5102 "venda de mercadoria"); isso NÃO é receita da empresa, é uma compra.
 Use a descrição dos itens, o NCM e o código de serviço para decidir; o nome do fornecedor ajuda. Bem de pequeno valor (material de escritório, periféricos baratos, ferramentas simples) vai para despesa.
+Peças e componentes para um bem que a empresa já tem (memória RAM, SSD/HD, placa, peça de máquina ou veículo): depende da finalidade. Reparo ou reposição é despesa de manutenção; melhoria que aumenta a vida útil ou a capacidade do bem é imobilizado. A nota não diz isso: escolha a mais provável, confiança no máximo 0.5 e motivo "manutenção ou melhoria do ativo? conferir".
 Se uma nota anterior desta empresa (exemplos) tem a mesma contraparte ou o mesmo tipo de item, siga a conta dela.
 Confiança de 0 a 1; abaixo de 0.6 quando houver dúvida real (ex.: não dá para saber se é revenda ou uso próprio) e diga no motivo o que falta saber. Motivo: até 12 palavras.
 Use só códigos da lista da direção da nota. Responda chamando a ferramenta sugerir_contas uma única vez, com um item para cada nota (n = número da nota na lista).`;
