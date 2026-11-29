@@ -315,7 +315,7 @@ export async function lerNotasDoPortal(empresaId: string, alvo: { documentos?: s
   const ignorados: Ignorado[] = [];
   for (const d of docs) {
     const { data, error } = await bucket.download(d.path);
-    if (error || !data) { ignorados.push({ arquivo: d.nome, motivo: "Não foi possível abrir o arquivo enviado" }); continue; }
+    if (error || !data) { ignorados.push({ arquivo: d.nome, motivo: "Não foi possível abrir o arquivo enviado", documentoId: d.id }); continue; }
     const r = await lerArquivosDeNotas([{ nome: d.nome, bytes: new Uint8Array(await data.arrayBuffer()), documentoId: d.id }]);
     lidas.push(...r.lidas);
     ignorados.push(...r.ignorados);

@@ -47,8 +47,8 @@ const dinheiro = (s: string) => (s && Number.isFinite(Number(s)) ? fromCents(cen
 const c = (s: string) => cents(dinheiro(s));
 const docDe = (n: No | undefined) =>
   documento(txt(n, "CNPJ") || txt(n, "CPF") || txt(n, "CpfCnpj", "Cnpj") || txt(n, "CpfCnpj", "Cpf") || txt(n, "Cnpj") || txt(n, "Cpf"));
-/** Campos vazios saem (JSON enxuto para a action e o prompt). */
-const item = (i: ItemNota) => Object.fromEntries(Object.entries(i).filter(([, v]) => v)) as ItemNota;
+/** Campos vazios saem (JSON enxuto para a action e o prompt); a descrição fica sempre, mesmo vazia. */
+const item = (i: ItemNota): ItemNota => ({ ...Object.fromEntries(Object.entries(i).filter(([, v]) => v)), descricao: i.descricao });
 const somaRet = (rs: RetencaoNota[]) => rs.reduce((s, r) => s + cents(r.valor), 0);
 const ret = (pares: [TipoRetencao, number][]): RetencaoNota[] =>
   pares.filter(([, v]) => v > 0).map(([tipo, v]) => ({ tipo, valor: fromCents(v) }));
@@ -206,16 +206,19 @@ function lerAbrasf(inf: No): NotaLida {
 
 const EVENTOS = ["procEventoNFe", "evento", "retEvento", "procEventoNFSe", "pedRegEvento", "eventoCancelamento", "Cancelamento", "CancelarNfseEnvio"];
 
+/** Evento ou nota cancelada: ignorar é o certo (o arquivo do portal pode sair de "Novo"). */
+export class NaoENota extends Error {}
+
 /** Lê uma nota do XML; evento (cancelamento, carta de correção), nota cancelada ou layout desconhecido lança erro com o motivo. */
 export function lerNota(xml: string): NotaLida {
   const raiz = lerXml(xml);
   const topo = raiz.filhos[0]?.nome ?? "";
-  if (EVENTOS.includes(topo)) throw new Error("É um evento (cancelamento, carta de correção...), não uma nota: ignorado");
+  if (EVENTOS.includes(topo)) throw new NaoENota("É um evento (cancelamento, carta de correção...), não uma nota: ignorado");
   if (buscar(raiz, "infNFe")) return lerNfe(raiz);
   if (buscar(raiz, "infNFSe")) return lerNfseNacional(raiz);
   const inf = buscar(raiz, "InfNfse");
   if (inf) {
-    if (buscar(raiz, "NfseCancelamento")) throw new Error("NFS-e cancelada: ignorada");
+    if (buscar(raiz, "NfseCancelamento")) throw new NaoENota("NFS-e cancelada: ignorada");
     return lerAbrasf(inf);
   }
   // resposta de webservice com o XML da nota escapado dentro de um texto

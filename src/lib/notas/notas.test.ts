@@ -8,6 +8,8 @@ import { partidasTitulo } from "../operacoes";
 import { chaveDocumento, contraparteDaNota, dataDaNota, direcaoDaNota, lerNota, marcarDuplicadas, parcelasDaNota, parcelasIguais } from "./index";
 import { decodificarXml, lerXml, txt } from "./xml";
 import { lerZip } from "./zip";
+import { lerArquivosDeNotas } from "./arquivos";
+import { resumoItens } from "./sugestao";
 
 const fx = (f: string) => readFileSync(path.join(__dirname, "../../../test/fixtures/notas", f), "utf8");
 const ACME = "11222333000181", CLIENTE = "44555666000181";
@@ -222,5 +224,24 @@ describe("zip enviado pelo cliente", () => {
     const zip = montarZip([{ nome: "a.xml", dados: Buffer.alloc(50_000, 32), metodo: 8 }]);
     await expect(lerZip(new Uint8Array(zip), { maxBytes: 10_000 })).rejects.toThrow(/grande demais/);
     expect((await lerZip(new Uint8Array(zip), { maxBytes: 60_000 }))[0].dados.length).toBe(50_000);
+  });
+});
+
+describe("item sem descrição e arquivos ignorados", () => {
+  it("Discriminacao em branco: item com descrição vazia (não some), resumo não quebra", async () => {
+    const xml = fx("abrasf_204_compnfse.xml").replace(/<Discriminacao>[^<]*<\/Discriminacao>/, "<Discriminacao>  </Discriminacao>");
+    const [i] = lerNota(xml).itens;
+    expect(i.descricao).toBe("");
+    expect(resumoItens(lerNota(xml).itens)).toBe("");
+  });
+  it("ignorado guarda o arquivo do portal; evento é esperado, layout desconhecido não", async () => {
+    const enc = (s: string) => new TextEncoder().encode(s);
+    const { lidas, ignorados } = await lerArquivosDeNotas([
+      { nome: "a.xml", bytes: enc(fx("nfse_nacional_v100.xml")), documentoId: "d1" },
+      { nome: "ev.xml", bytes: enc("<procEventoNFe><x/></procEventoNFe>"), documentoId: "d1" },
+      { nome: "sp.xml", bytes: enc("<RetornoConsulta><NFe/></RetornoConsulta>"), documentoId: "d2" },
+    ]);
+    expect(lidas.map((l) => l.documentoId)).toEqual(["d1"]);
+    expect(ignorados.map((i) => [i.arquivo, i.documentoId, !!i.esperado])).toEqual([["ev.xml", "d1", true], ["sp.xml", "d2", false]]);
   });
 });

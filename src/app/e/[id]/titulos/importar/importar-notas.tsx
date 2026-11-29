@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, CopyCheck, FileWarning, Save, Sparkles, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -143,24 +143,28 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
     }
   }
 
-  const iniciou = useRef(false);
+  // A cada vez que a tela aparece (também ao voltar para ela: o Next guarda a rota escondida com o estado), lê de novo
+  // os XMLs do portal: "novos" muda quando o cliente envia mais. Montagem descartada (StrictMode, saiu antes) não carrega.
   useEffect(() => {
-    if (!portal || iniciou.current) return;
-    iniciou.current = true;
+    if (!portal) return;
+    let vivo = true;
+    setLinhas([]); setIgnorados([]); setResumo(null); setDoPortal(null); setErrosIA([]);
     setFase({ rotulo: "Lendo os arquivos enviados pelo cliente", feitas: 0, total: 1 });
     void (async () => {
       try {
         const r = await lerNotasDoPortal(empresaId, portal);
+        if (!vivo) return;
         if ("erro" in r) { toast.error(r.erro); return; }
         setDoPortal({ documentos: r.documentos, lidas: r.lidas.length });
         await carregar(r.lidas, r.ignorados);
       } catch (e) {
-        toast.error(`Não foi possível ler os arquivos do portal: ${(e as Error).message}`);
+        if (vivo) toast.error(`Não foi possível ler os arquivos do portal: ${(e as Error).message}`);
       } finally {
-        setFase(null);
+        if (vivo) setFase(null);
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só na montagem, com os XMLs que vieram do portal
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- uma leitura por montagem, com os XMLs que vieram do portal
   }, []);
 
   /** Bloqueio da linha (não registra), ou null. */
@@ -250,7 +254,8 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
     // Os controles ficam travados durante o registro: linhas + resultados é o estado atual.
     const final = linhas.map(juntar);
     const docs = [...new Set(final.flatMap((l) => (l.documentoId ? [l.documentoId] : [])))]
-      .filter((d) => final.filter((l) => l.documentoId === d).every((l) => l.resultado?.ok || l.duplicada || !l.direcao));
+      .filter((d) => final.filter((l) => l.documentoId === d).every((l) => l.resultado?.ok || l.duplicada || !l.direcao)
+        && !ignorados.some((i) => i.documentoId === d && !i.esperado)); // XML que não deu para ler: o arquivo continua "Novo"
     let avisoPortal: string | null = null;
     if (docs.length) {
       try {
