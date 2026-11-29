@@ -13,10 +13,10 @@ export type ContaPlano = { id: string; codigo: string; nome: string; natureza: "
 
 const em = (codigo: string, prefixo: string) => codigo === prefixo || codigo.startsWith(`${prefixo}.`);
 
-/** Grupos que a IA pode sugerir: receita (3.1, natureza credora) a receber; custo/despesa (3.2), estoque (1.1.3) e imobilizado (1.3.3) a pagar. */
+/** Grupos que a IA pode sugerir: receita (3.1, natureza credora) a receber; custo/despesa (3.2), estoque (1.1.3), imobilizado (1.3.3) e intangível (1.3.4) a pagar. */
 const GRUPOS_IA: Record<Direcao, { prefixos: string[]; natureza: "D" | "C" }> = {
   receber: { prefixos: ["3.1"], natureza: "C" },
-  pagar: { prefixos: ["3.2", "1.1.3", "1.3.3"], natureza: "D" },
+  pagar: { prefixos: ["3.2", "1.1.3", "1.3.3", "1.3.4"], natureza: "D" },
 };
 
 /** Contas que a IA pode sugerir na direção (sem papel; sem redutoras como deduções e depreciação acumulada). */

@@ -26,8 +26,8 @@ describe("contas por direção", () => {
   });
   it("a pagar: custos/despesas 3.2, estoque e imobilizado; nunca Fornecedores, Clientes, banco ou redutora", () => {
     const cs = contasParaIA(CONTAS, "pagar").map((c) => c.codigo);
-    expect(cs).toEqual(expect.arrayContaining(["3.2.2.08", "3.2.1.01", "1.1.3.01", "1.3.3.06"]));
-    for (const proibida of ["2.1.1.01", "1.1.2.01", "1.1.1.02", "1.3.3.07", "3.1.1.03", "2.1.3.04"]) expect(cs).not.toContain(proibida);
+    expect(cs).toEqual(expect.arrayContaining(["3.2.2.08", "3.2.1.01", "1.1.3.01", "1.3.3.06", "1.3.4.01"]));
+    for (const proibida of ["2.1.1.01", "1.1.2.01", "1.1.1.02", "1.3.3.07", "1.3.4.02", "3.1.1.03", "2.1.3.04"]) expect(cs).not.toContain(proibida);
   });
   it("histórico/regra aceitam o mesmo conjunto do seletor (sem papel, sem banco)", () => {
     expect(validas.pagar.has("2.1.1.01")).toBe(false);

@@ -12,7 +12,7 @@ export type ExemploNotaIA = { direcao: Direcao; contraparte: string; descricao: 
 const SYSTEM = `Você é um contador brasileiro registrando notas fiscais de uma pequena empresa (regime de competência, ITG 1000).
 Para cada nota da lista, escolha a conta de contrapartida do reconhecimento:
 - Nota EMITIDA pela empresa (a receber): a conta de receita (venda de serviços, de mercadorias, de produtos, outras receitas).
-- Nota RECEBIDA pela empresa (a pagar): o custo ou despesa do que foi comprado; ou estoque, quando é mercadoria/insumo para revenda ou produção; ou imobilizado, quando é bem durável de uso próprio (computador, máquina, móvel, veículo) com valor relevante.
+- Nota RECEBIDA pela empresa (a pagar): o custo ou despesa do que foi comprado; ou estoque, quando é mercadoria/insumo para revenda ou produção; ou imobilizado, quando é bem durável de uso próprio (computador, máquina, móvel, veículo) com valor relevante; ou intangível, quando é licença de software de uso permanente (assinatura/mensalidade é despesa).
 Clientes e Fornecedores são a conta do próprio título e não estão na lista: nunca as sugira.
 Atenção ao CFOP: na nota recebida ele é o CFOP de saída do fornecedor (5.xxx/6.xxx, ex. 5102 "venda de mercadoria"); isso NÃO é receita da empresa, é uma compra.
 Use a descrição dos itens, o NCM e o código de serviço para decidir; o nome do fornecedor ajuda. Bem de pequeno valor (material de escritório, periféricos baratos, ferramentas simples) vai para despesa.

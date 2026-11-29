@@ -191,7 +191,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
   })), [linhas, contas]);
   const porContraparte = useMemo(() => {
     const m = new Map<string, number>();
-    for (const l of linhas) if (l.direcao && !l.resultado?.ok) m.set(chaveContraparte(l), (m.get(chaveContraparte(l)) ?? 0) + 1);
+    for (const l of linhas) if (l.direcao && !l.duplicada && !l.resultado?.ok) m.set(chaveContraparte(l), (m.get(chaveContraparte(l)) ?? 0) + 1);
     return m;
   }, [linhas]);
 
@@ -229,17 +229,13 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
     });
     const rs: ResultadoNota[] = [];
     setFase({ rotulo: "Registrando", feitas: 0, total: notas.length });
-    try {
-      for (const parte of fatias(notas, POR_REGISTRO)) {
-        try {
-          rs.push(...await registrarNotas(empresaId, parte));
-        } catch (e) {
-          rs.push(...parte.map(() => ({ erro: (e as Error).message || "Falha de rede ao registrar." })));
-        }
-        setFase({ rotulo: "Registrando", feitas: rs.length, total: notas.length });
+    for (const parte of fatias(notas, POR_REGISTRO)) {
+      try {
+        rs.push(...await registrarNotas(empresaId, parte));
+      } catch (e) {
+        rs.push(...parte.map(() => ({ erro: (e as Error).message || "Falha de rede ao registrar." })));
       }
-    } finally {
-      setFase(null);
+      setFase({ rotulo: "Registrando", feitas: rs.length, total: notas.length });
     }
     const porId = new Map(lista.map((l, i) => [l.id, rs[i]]));
     const juntar = (l: Linha): Linha => {
@@ -249,6 +245,22 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
       if ("duplicada" in r) return { ...l, marcada: false, duplicada: true };
       return { ...l, resultado: { ok: false, texto: r.erro } };
     };
+    // arquivo do portal com todas as notas resolvidas (registrada, duplicada ou de outra empresa) sai de "Novo" ainda com
+    // o progresso na tela: o resumo só aparece depois (sair da página ao ver o resumo não deixa o arquivo como novo).
+    // Os controles ficam travados durante o registro: linhas + resultados é o estado atual.
+    const final = linhas.map(juntar);
+    const docs = [...new Set(final.flatMap((l) => (l.documentoId ? [l.documentoId] : [])))]
+      .filter((d) => final.filter((l) => l.documentoId === d).every((l) => l.resultado?.ok || l.duplicada || !l.direcao));
+    let avisoPortal: string | null = null;
+    if (docs.length) {
+      try {
+        const m = await marcarProcessados(empresaId, docs);
+        avisoPortal = "erro" in m ? m.erro : (m.falhas[0] ?? null);
+      } catch (e) {
+        avisoPortal = (e as Error).message;
+      }
+    }
+    setFase(null);
     setLinhas((ls) => ls.map(juntar));
     const erros = lista.flatMap((l, i) => {
       const r = rs[i];
@@ -260,27 +272,14 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
     toast[erros.length ? "error" : "success"](`${ok} nota(s) registrada(s)${dup ? `, ${dup} duplicada(s) pulada(s)` : ""}${erros.length ? `, ${erros.length} com erro` : ""}.`, {
       description: comAdiant ? `${comAdiant} com adiantamento em aberto da contraparte: compense em Títulos.` : undefined,
     });
-    // arquivo do portal com todas as notas resolvidas (registrada, duplicada ou de outra empresa) sai de "Novo"
-    // (os controles ficam travados durante o registro: linhas + resultados é o estado atual)
-    const final = linhas.map(juntar);
-    const docs = [...new Set(final.flatMap((l) => (l.documentoId ? [l.documentoId] : [])))]
-      .filter((d) => final.filter((l) => l.documentoId === d).every((l) => l.resultado?.ok || l.duplicada || !l.direcao));
-    if (docs.length) {
-      try {
-        const m = await marcarProcessados(empresaId, docs);
-        const falhas = "erro" in m ? [m.erro] : m.falhas;
-        if (falhas.length) toast.warning(`Notas registradas, mas o arquivo do portal não foi marcado como processado: ${falhas[0]}`);
-      } catch (e) {
-        toast.warning(`Notas registradas, mas o arquivo do portal não foi marcado como processado: ${(e as Error).message}`);
-      }
-    }
+    if (avisoPortal) toast.warning(`Notas registradas, mas o arquivo do portal não foi marcado como processado: ${avisoPortal}`);
   }
 
   const idsVisiveis = new Set(visiveis.map((l) => l.id));
   const aplicarConta = (d: Direcao, id: string) =>
     setLinhas((ls) => ls.map((l) => (l.direcao === d && !l.resultado?.ok && idsVisiveis.has(l.id) ? { ...l, contaId: id, sugestao: "manual" } : l)));
   const aplicarContraparte = (de: Linha) =>
-    setLinhas((ls) => ls.map((l) => (chaveContraparte(l) === chaveContraparte(de) && !l.resultado?.ok ? { ...l, contaId: de.contaId, sugestao: "manual" } : l)));
+    setLinhas((ls) => ls.map((l) => (chaveContraparte(l) === chaveContraparte(de) && !l.duplicada && !l.resultado?.ok ? { ...l, contaId: de.contaId, sugestao: "manual" } : l)));
   const dirs = new Set(linhas.map((l) => l.direcao));
   const marcaveis = visiveis.filter((l) => !bloqueio(l));
   const idsMarcaveis = new Set(marcaveis.map((l) => l.id));
@@ -439,7 +438,7 @@ export function ImportarNotas({ empresaId, cnpj, contas, fechados, portal }: {
                             {parcelas.length > 1 ? `${parcelas.length} parcelas, 1ª ${parcelas[0].vencimento ? fmtData(parcelas[0].vencimento) : "s/ venc."}` : parcelas[0]?.vencimento ? `vence ${fmtData(parcelas[0].vencimento)}` : ""}
                           </span>
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="w-80 max-w-80">
                           {l.direcao && !l.duplicada && (
                             <div className="grid gap-1">
                               <div className="flex items-center gap-1">
