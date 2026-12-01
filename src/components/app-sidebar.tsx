@@ -187,7 +187,7 @@ export function AppSidebar({ empresaId, empresaNome, logoUrl, pendentes, documen
         {painel}
       </aside>
       {/* Celular e tablet: barra compacta no topo; o menu abre numa gaveta à esquerda. */}
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-sidebar px-3 lg:hidden">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-sidebar px-3 lg:hidden print:hidden">
         <Sheet open={gaveta} onOpenChange={setGaveta}>
           <SheetTrigger
             aria-label="Abrir menu"
