@@ -25,9 +25,6 @@ type Empresa = {
   capitalIntegralizado: string | null;
 };
 
-const emitidoEm = () =>
-  new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" });
-
 const detalhe = "text-xs text-muted-foreground print:text-black";
 
 function Assinatura({ nome, children }: { nome: string | null; children: ReactNode }) {
@@ -119,8 +116,6 @@ export async function RelatorioShell({ titulo, empresa, periodoLabel, dataAssina
             <dt className="sr-only">Período</dt>
             <dd className="text-sm font-medium text-foreground">{periodoLabel}</dd>
             <dd className="mt-0.5">Por competência (mês)</dd>
-            <dt className="sr-only">Emissão</dt>
-            <dd className="mt-0.5">Emitido em {emitidoEm()}</dd>
           </dl>
         </header>
         {deOutro ? (
