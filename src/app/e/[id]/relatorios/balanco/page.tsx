@@ -16,8 +16,7 @@ import { getEmpresa } from "../../empresa";
 import { ContaRow } from "../conta-detalhe";
 import { RelatorioShell } from "../relatorio-shell";
 
-const fecha = (t: TotaisBalanco) =>
-  t.fecha ? "Balanço fecha" : `Não fecha (diferença ${fmtValor(fromCents(Math.abs(t.ativo + t.passivoPl)))})`;
+const naoFecha = (t: TotaisBalanco) => `Não fecha (diferença ${fmtValor(fromCents(Math.abs(t.ativo + t.passivoPl)))})`;
 
 async function Balanco({ params, searchParams }: PageProps<"/e/[id]/relatorios/balanco">) {
   await connection();
@@ -98,16 +97,15 @@ async function Balanco({ params, searchParams }: PageProps<"/e/[id]/relatorios/b
             <TableCell className="py-1.5 text-right">{fmtSaldoDC(fromCents(b.anterior.passivoPl), "C")}</TableCell>
             <TableCell className="print:hidden" />
           </TableRow>
-          <TableRow>
-            <TableCell className="py-1" />
-            <TableCell className="py-2 text-right">
-              <Badge variant={b.atual.fecha ? "success" : "danger"}>{fecha(b.atual)}</Badge>
-            </TableCell>
-            <TableCell className="py-2 text-right">
-              <Badge variant={b.anterior.fecha ? "success" : "danger"}>{fecha(b.anterior)}</Badge>
-            </TableCell>
-            <TableCell className="print:hidden" />
-          </TableRow>
+          {/* Só avisa quando NÃO fecha, e só na tela (a checagem detalha). */}
+          {(!b.atual.fecha || !b.anterior.fecha) && (
+            <TableRow className="print:hidden">
+              <TableCell className="py-1" />
+              <TableCell className="py-2 text-right">{!b.atual.fecha && <Badge variant="danger">{naoFecha(b.atual)}</Badge>}</TableCell>
+              <TableCell className="py-2 text-right">{!b.anterior.fecha && <Badge variant="danger">{naoFecha(b.anterior)}</Badge>}</TableCell>
+              <TableCell />
+            </TableRow>
+          )}
         </TableFooter>
       </Table>
     </RelatorioShell>

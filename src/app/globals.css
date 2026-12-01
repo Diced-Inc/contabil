@@ -133,9 +133,11 @@
 
 @media print {
   aside, nav, .no-print { display: none !important }
-  body { background: #fff }
+  /* Margem da página zerada: sem espaço, o navegador não imprime cabeçalho/rodapé (URL, data, título).
+     A margem vai para o body, repetida em cada folha (box-decoration-break: clone). */
+  body { background: #fff; padding: 12mm !important; -webkit-box-decoration-break: clone; box-decoration-break: clone }
   main { padding: 0 !important; max-width: none !important }
   table { font-size: 11px }
   .print-flat { border: 0 !important; box-shadow: none !important; border-radius: 0 !important }
-  @page { size: A4 portrait; margin: 12mm }
+  @page { size: A4 portrait; margin: 0 }
 }
