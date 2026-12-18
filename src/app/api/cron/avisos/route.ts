@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { garantirCiclo, listarGuias, notificar } from "@/db/ciclos";
+import { executarCron } from "@/db/cron";
 import { ciclosMensais, empresas, membros, notificacoes, type CicloMensal, type Guia } from "@/db/schema";
-import { avisosDoDia, diasEntre, guiasDoLembrete, type Aviso } from "@/lib/avisos";
+import { avisosDoDia, diasEntre, DIAS_RETENTATIVA, guiasDoLembrete, retentativas, somarDias, TIPOS_AVISO, type Aviso } from "@/lib/avisos";
 import { competenciaAtual, nomeCompetencia } from "@/lib/ciclo";
 import { emailLembreteGuias, emailPedidoExtrato } from "@/lib/email";
 import { rotuloGuia } from "@/lib/guias";
@@ -63,22 +64,25 @@ async function rodar({ empresaId, simular, site }: { empresaId: string | null; s
         ),
       ),
   ]);
-  // Já enviados: os de hoje (qualquer tipo) e o pedido da competência atual em qualquer dia.
   const guiasDe = Map.groupBy(await listarGuias(ciclos.map((c) => c.id), { comRascunhos: false }), (g) => g.cicloId);
   const atuais = ciclos.filter((c) => c.competencia === competencia).map((c) => c.id);
+  // Tentativas recentes (para reenviar as que falharam) e o pedido da competência atual em qualquer dia.
+  const tentativas = await db
+    .select({ empresaId: notificacoes.empresaId, cicloId: notificacoes.cicloId, tipo: notificacoes.tipo, para: notificacoes.para, dataRef: notificacoes.dataRef, status: notificacoes.status })
+    .from(notificacoes)
+    .where(
+      and(
+        inArray(notificacoes.empresaId, ids),
+        inArray(notificacoes.tipo, [...TIPOS_AVISO]),
+        or(gte(notificacoes.dataRef, somarDias(hoje, -DIAS_RETENTATIVA)), and(eq(notificacoes.tipo, "pedido_extrato"), inArray(notificacoes.cicloId, atuais))),
+      ),
+    );
+  // Já entregues: os de hoje e o pedido da competência atual em qualquer dia (por destinatário).
+  const chave = (cicloId: string | null, tipo: string, para: string, dataRef: string) => `${cicloId}|${tipo}|${para}|${tipo === "pedido_extrato" ? "" : dataRef}`;
   const enviados = new Set(
-    (
-      await db
-        .select({ cicloId: notificacoes.cicloId, tipo: notificacoes.tipo, para: notificacoes.para, dataRef: notificacoes.dataRef })
-        .from(notificacoes)
-        .where(
-          and(
-            inArray(notificacoes.empresaId, ids),
-            eq(notificacoes.status, "enviado"),
-            or(eq(notificacoes.dataRef, hoje), and(eq(notificacoes.tipo, "pedido_extrato"), inArray(notificacoes.cicloId, atuais))),
-          ),
-        )
-    ).map((n) => `${n.cicloId}|${n.tipo}|${n.para}|${n.tipo === "pedido_extrato" ? "" : n.dataRef}`),
+    tentativas
+      .filter((n) => n.status === "enviado" && (n.dataRef === hoje || (n.tipo === "pedido_extrato" && atuais.includes(n.cicloId!))))
+      .map((n) => chave(n.cicloId, n.tipo, n.para, n.dataRef)),
   );
 
   const resumo: Resumo[] = [];
@@ -89,14 +93,25 @@ async function rodar({ empresaId, simular, site }: { empresaId: string | null; s
       const para = clientes.filter((c) => c.empresaId === e.id).map((c) => c.email);
       const cs = ciclos.filter((c) => c.empresaId === e.id).map((c) => ({ ...c, guias: guiasDe.get(c.id) ?? [] }));
       const avisos = avisosDoDia({ hoje, config: { ...e, avisosAtivos: simular || e.avisosAtivos }, ciclos: cs, membrosAtivos: para.length });
-      for (const a of avisos) {
+      // Os de hoje vão para todos; as falhas dos últimos dias, só para quem falhou (e ainda é cliente ativo).
+      const lista: { a: Aviso; para: string[] }[] = avisos.map((a) => ({ a, para }));
+      if (e.avisosAtivos) {
+        const falhas = retentativas({ hoje, tentativas: tentativas.filter((t) => t.empresaId === e.id), ciclos: cs });
+        for (const f of falhas) {
+          if (!para.includes(f.para) || avisos.some((a) => a.tipo === f.tipo && a.competencia === f.competencia)) continue;
+          const item = lista.find((l) => l.a.tipo === f.tipo && l.a.competencia === f.competencia);
+          if (item) item.para.push(f.para);
+          else lista.push({ a: { tipo: f.tipo, competencia: f.competencia, dataRef: hoje }, para: [f.para] });
+        }
+      }
+      for (const { a, para } of lista) {
         let ciclo = cs.find((c) => c.competencia === a.competencia);
         if (!ciclo && !simular) ciclo = { ...(await garantirCiclo(e.id, a.competencia)), guias: [] }; // só o pedido cria ciclo
         const email = montarEmail(a, ciclo, e.razaoSocial, `${site}/portal/${e.id}`, hoje);
         let algumEnviado = false;
         for (const p of para) {
           const linha = { tipo: a.tipo, competencia: a.competencia, para: p, assunto: email.assunto };
-          if (ciclo && enviados.has(`${ciclo.id}|${a.tipo}|${p}|${a.tipo === "pedido_extrato" ? "" : a.dataRef}`)) {
+          if (ciclo && enviados.has(chave(ciclo.id, a.tipo, p, a.dataRef))) {
             r.avisos.push({ ...linha, status: "ja_enviado" });
             continue;
           }
@@ -119,14 +134,16 @@ async function rodar({ empresaId, simular, site }: { empresaId: string | null; s
 
   const todos = resumo.flatMap((r) => r.avisos);
   const conta = (s: string) => todos.filter((a) => a.status === s).length;
+  const erros = conta("erro") + resumo.filter((r) => r.erro).length;
   return {
-    ok: resumo.every((r) => !r.erro),
+    // e-mail que não saiu também conta como falha (a Vercel mostra o cron em vermelho; amanhã ele tenta de novo)
+    ok: erros === 0,
     hoje,
     simular,
     totais: {
       empresas: resumo.length,
       enviados: conta("enviado"),
-      erros: conta("erro") + resumo.filter((r) => r.erro).length,
+      erros,
       naoConfigurado: conta("nao_configurado"),
       jaEnviados: conta("ja_enviado"),
       simulados: conta("simulado"),
@@ -147,10 +164,8 @@ const params = (request: Request) => {
 };
 
 export async function GET(request: Request) {
-  if (!cronAutorizado(request)) return new Response("Unauthorized", { status: 401 });
   const p = params(request);
-  if (!p.valido) return Response.json({ ok: false, erro: "Empresa inválida." }, { status: 400 });
-  return Response.json(await rodar(p));
+  return executarCron(request, "/api/cron/avisos", async () => (p.valido ? rodar(p) : { ok: false, erro: "Empresa inválida." }));
 }
 
 /** Simulação pelo botão em Configurações (contador logado). Com o segredo do cron, aceita os mesmos parâmetros do GET. */

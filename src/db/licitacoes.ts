@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, gt, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { enviarEmail, emailLicitacoesNovas } from "@/lib/email";
 import {
   candidataTI, CHAVES_CATEGORIAS, fmtDataHoraSP, mapearContratacao, NENHUMA, novaParaBusca, SITUACAO_DIVULGADA, UFS, type LicitacaoNova,
@@ -8,8 +8,10 @@ import { paginaPropostas } from "@/lib/pncp";
 import { db } from ".";
 import { buscasLicitacao, contadores, empresas, licitacoes, licitacoesSync } from "./schema";
 
-/** Uma execução por UF a cada 10 min: trava concorrência e serve de debounce do "Atualizar agora". */
+/** Passada nova por UF no máximo a cada 10 min (debounce do "Atualizar agora" e da 2ª execução do cron). */
 export const INTERVALO_MIN_MS = 10 * 60_000;
+/** Execução sem fim registrado há mais que isto morreu no limite da função (5 min): a trava cai. */
+const TRAVA_MS = 6 * 60_000;
 /** Pausa entre páginas: o PNCP devolve 429 com ~20 páginas seguidas sem folga. */
 const PAUSA_MS = 1_200;
 
@@ -65,11 +67,20 @@ export async function sincronizarLicitacoes({ ufs, prazoMs }: { ufs: string[]; p
       .where(
         and(
           eq(licitacoesSync.uf, uf),
-          or(isNull(licitacoesSync.iniciadoEm), lt(licitacoesSync.iniciadoEm, new Date(Date.now() - INTERVALO_MIN_MS))),
+          or(
+            isNull(licitacoesSync.iniciadoEm),
+            and(
+              // ninguém rodando agora
+              or(gte(licitacoesSync.finalizadoEm, licitacoesSync.iniciadoEm), lt(licitacoesSync.iniciadoEm, new Date(Date.now() - TRAVA_MS))),
+              // e: passou o intervalo, ou a anterior parou no meio (retoma na hora) ou deu erro
+              or(lt(licitacoesSync.iniciadoEm, new Date(Date.now() - INTERVALO_MIN_MS)), gt(licitacoesSync.proximaPagina, 1), isNotNull(licitacoesSync.erro)),
+            ),
+          ),
         ),
       )
       .returning();
     if (!estado) {
+      // outra execução rodando agora, ou uma passada completa há menos de 10 min: nada a fazer
       resultados.push({ uf, status: "ocupado", paginas: 0, itens: 0 });
       continue;
     }

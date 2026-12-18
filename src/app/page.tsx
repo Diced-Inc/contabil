@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import Link from "next/link";
 import { and, asc, count, eq, isNotNull, isNull } from "drizzle-orm";
-import { Building2, ChevronRight, Gavel, Inbox, Mail } from "lucide-react";
+import { Building2, ChevronRight, Gavel, Inbox, Mail, TriangleAlert } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,6 +12,7 @@ import { NovaEmpresaDialog } from "@/components/empresa-form";
 import { Carregando, EmptyState, PageHeader } from "@/components/page-header";
 import { db } from "@/db";
 import { membroTemSenha } from "@/db/acesso";
+import { problemasDasRotinas } from "@/db/cron";
 import { ciclosMensais, documentosRecebidos, empresas, guias, membros } from "@/db/schema";
 import { competenciaAtual, nomeCompetencia, STATUS_CICLO, type StatusCiclo } from "@/lib/ciclo";
 import { resumoGuias } from "@/lib/guias";
@@ -89,6 +91,33 @@ function Resumo({ itens, competencia }: { itens: Painel[]; competencia: string }
         </span>
       ))}
     </div>
+  );
+}
+
+const quandoSP = (d: Date) => d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Rotina automática (cron) que falhou ou parou de rodar: aparece aqui até a próxima execução dar certo. */
+async function AlertaRotinas() {
+  await connection();
+  await requireUser();
+  const problemas = await problemasDasRotinas();
+  if (problemas.length === 0) return null;
+  return (
+    <Alert className="mb-6 border-warning/25 bg-warning-soft text-warning *:data-[slot=alert-description]:text-warning/90">
+      <TriangleAlert />
+      <AlertTitle>Rotina automática com problema</AlertTitle>
+      <AlertDescription>
+        <ul className="grid gap-1">
+          {problemas.map((p) => (
+            <li key={p.rota}>
+              <b className="font-semibold">{p.nome}</b>{" "}
+              {p.falhou ? `falhou em ${quandoSP(p.quando)}${p.erro ? ` (${p.erro.replace(/\.$/, "")})` : ""}.` : `não roda desde ${quandoSP(p.quando)}.`}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-1">Avise o Marcelo. A próxima execução tenta de novo sozinha.</p>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -182,6 +211,9 @@ export default function Home() {
           description="Escolha a empresa para trabalhar. Cada uma tem seu plano de contas, bancos e lançamentos."
           actions={<NovaEmpresaDialog />}
         />
+        <Suspense>
+          <AlertaRotinas />
+        </Suspense>
         <Suspense fallback={<Carregando />}>
           <ListaEmpresas />
         </Suspense>

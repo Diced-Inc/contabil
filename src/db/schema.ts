@@ -556,3 +556,13 @@ export const licitacoesSync = pgTable("licitacoes_sync", {
 
 export type Licitacao = typeof licitacoes.$inferSelect;
 export type BuscaLicitacao = typeof buscasLicitacao.$inferSelect;
+
+/** Uma linha por execução de cron (vercel.json): sem linha no dia = não rodou; ok=false = falhou (a rota devolve 500). */
+export const cronExecucoes = pgTable("cron_execucoes", {
+  id: id(),
+  rota: text("rota").notNull(),
+  inicio: timestamp("inicio", { withTimezone: true }).notNull().defaultNow(),
+  fim: timestamp("fim", { withTimezone: true }),
+  ok: boolean("ok"),
+  resumo: jsonb("resumo"),
+}, (t) => [index("cron_execucoes_rota_idx").on(t.rota, t.inicio)]);
