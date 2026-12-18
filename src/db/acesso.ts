@@ -1,11 +1,11 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { headers } from "next/headers";
 import { assinarConvite, conferirConvite, VALIDADE_CONVITE_DIAS } from "@/lib/convite-link";
 import { emailConvite, enviarEmail } from "@/lib/email";
 import { adminClient } from "@/supabase/admin";
 import { registrarNotificacao } from "./ciclos";
 import { db } from ".";
-import { empresas, membros, senhasDefinidas } from "./schema";
+import { contadores, empresas, membros, senhasDefinidas } from "./schema";
 
 /**
  * "Ativo" = já criou a própria senha (tabela senhas_definidas). Clicar no link não basta: quem fecha a aba antes de
@@ -68,13 +68,16 @@ export async function enviarConvite(m: { id: string; email: string; nome: string
   };
 }
 
-/** Convites ainda sem conta ligada para este e-mail, com o nome da empresa (para reenviar). */
+/**
+ * Convites ainda sem conta ligada para este e-mail, com o nome da empresa (para reenviar pela tela "Esqueci minha senha").
+ * Pula os enviados há menos de 5 min: a tela é pública e cada reenvio troca o link (o anterior para de valer).
+ */
 export function convitesPendentes(email: string) {
   return db
     .select({ id: membros.id, email: membros.email, nome: membros.nome, empresaId: membros.empresaId, empresa: empresas.razaoSocial })
     .from(membros)
     .innerJoin(empresas, eq(empresas.id, membros.empresaId))
-    .where(and(eq(membros.email, email.trim().toLowerCase()), isNull(membros.userId)));
+    .where(and(eq(membros.email, email.trim().toLowerCase()), isNull(membros.userId), lt(membros.convidadoEm, sql`now() - interval '5 minutes'`)));
 }
 
 /** Empresas em que o e-mail é cliente (para registrar e-mails de conta, como a recuperação de senha). */
@@ -89,12 +92,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * Confere o link do convite (/login/convite?m=&t=). Ok só para quem ainda não tem senha: quem já tem entra com ela,
  * e um convite encaminhado não vira login sem senha para quem já tem conta.
  */
-export async function conferirLinkConvite(id: string, t: string): Promise<{ erro: string } | { email: string; nome: string | null; existe: boolean }> {
+export async function conferirLinkConvite(id: string, t: string): Promise<{ erro: string } | { email: string; nome: string | null; contaId: string | null }> {
   const [m] = UUID.test(id)
     ? await db.select({ email: membros.email, nome: membros.nome, convidadoEm: membros.convidadoEm }).from(membros).where(eq(membros.id, id))
     : [];
   if (!m) return { erro: "Convite não encontrado. Peça ao seu contador para reenviar." };
   const conta = await contaAuth(m.email);
+  const [contador] = await db.select({ id: contadores.userId }).from(contadores).where(eq(contadores.email, m.email));
+  if (contador) return { erro: "Este e-mail é de um contador. Entre com seu e-mail e senha." };
   if (conta?.temSenha) return { erro: "Seu acesso já está ativo. Entre com seu e-mail e senha (ou use \"Esqueci minha senha\")." };
 
   const c = conferirConvite(id, m.convidadoEm, t);
@@ -105,5 +110,5 @@ export async function conferirLinkConvite(id: string, t: string): Promise<{ erro
         : "Este link de convite não vale mais (um mais novo foi enviado). Use o e-mail mais recente.",
     };
   }
-  return { email: m.email, nome: m.nome, existe: !!conta };
+  return { email: m.email, nome: m.nome, contaId: conta?.id ?? null };
 }

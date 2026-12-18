@@ -1,5 +1,6 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -49,7 +50,17 @@ async function sessaoDoConvite(m: string, t: string) {
   if ("erro" in c) redirect(comErro("/login", c.erro));
   const admin = adminClient();
   if (!admin) redirect(comErro("/login", "Convites indisponíveis no momento. Avise seu contador."));
-  const { data, error } = c.existe
+  if (c.contaId) {
+    // Conta sem senha própria: troca qualquer senha que exista por uma aleatória ANTES do link (trocar depois derruba a
+    // sessão). Com o cadastro público do Supabase, alguém poderia ter criado esta conta com uma senha sua, e o link
+    // mágico abaixo confirmaria a conta com ela.
+    const { error } = await admin.auth.admin.updateUserById(c.contaId, { password: randomBytes(32).toString("base64url") });
+    if (error) {
+      console.error("[convite] updateUserById:", error.message);
+      redirect(comErro("/login", "Não foi possível abrir o convite agora. Tente de novo em instantes."));
+    }
+  }
+  const { data, error } = c.contaId
     ? await admin.auth.admin.generateLink({ type: "magiclink", email: c.email })
     : await admin.auth.admin.generateLink({ type: "invite", email: c.email, options: { data: { display_name: c.nome ?? undefined } } });
   if (error) {
