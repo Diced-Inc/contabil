@@ -3,8 +3,8 @@ import { Casca } from "../casca";
 import { RecuperarForm } from "../senha-forms";
 
 async function Form({ searchParams }: Pick<PageProps<"/login/recuperar">, "searchParams">) {
-  const { erro } = await searchParams;
-  return <RecuperarForm erroInicial={typeof erro === "string" ? erro : undefined} />;
+  const { erro, next } = await searchParams;
+  return <RecuperarForm erroInicial={typeof erro === "string" ? erro : undefined} next={typeof next === "string" ? next : undefined} />;
 }
 
 export default function RecuperarPage({ searchParams }: PageProps<"/login/recuperar">) {

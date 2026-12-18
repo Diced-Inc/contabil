@@ -19,6 +19,24 @@ async function Erro({ searchParams }: Pick<PageProps<"/login">, "searchParams">)
   );
 }
 
+/** Tela que a pessoa abriu antes de entrar (?next=, posto pelo proxy): vai no form e no link "Esqueci minha senha". */
+async function Next({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
+  const { next } = await searchParams;
+  return typeof next === "string" ? <input type="hidden" name="next" value={next} /> : null;
+}
+
+async function LinkRecuperar({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
+  const { next } = await searchParams;
+  return (
+    <Link
+      href={typeof next === "string" ? `/login/recuperar?${new URLSearchParams({ next })}` : "/login/recuperar"}
+      className="mt-4 block text-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+    >
+      Esqueci minha senha
+    </Link>
+  );
+}
+
 const DESTAQUES = [
   [ListChecks, "Conciliação bancária", "Importe o OFX e classifique com regras e IA."],
   [BookOpenCheck, "Partidas dobradas", "Lançamentos auditáveis, com estorno e histórico."],
@@ -60,6 +78,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
             <form action={entrar} className="mt-6 grid gap-5">
               <Suspense>
                 <Erro searchParams={searchParams} />
+                <Next searchParams={searchParams} />
               </Suspense>
               <div className="grid gap-2">
                 <Label htmlFor="email">E-mail</Label>
@@ -74,9 +93,9 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
                 Entrar
               </Button>
             </form>
-            <Link href="/login/recuperar" className="mt-4 block text-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-              Esqueci minha senha
-            </Link>
+            <Suspense>
+              <LinkRecuperar searchParams={searchParams} />
+            </Suspense>
           </div>
         </div>
       </section>

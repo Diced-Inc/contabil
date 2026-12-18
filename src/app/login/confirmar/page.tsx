@@ -5,7 +5,7 @@ import { confirmarLink } from "../actions";
 import { BotaoContinuar, Erro } from "../senha-forms";
 
 type Params = Awaited<PageProps<"/login/confirmar">["searchParams"]>;
-const CAMPOS = ["m", "t", "token_hash", "type", "proximo", "code"] as const;
+const CAMPOS = ["m", "t", "token_hash", "type", "proximo", "code", "next"] as const;
 const um = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
 
 /** Texto da página conforme o link: convite (m/t ou proximo=definir-senha), recuperação ou acesso. */

@@ -48,6 +48,9 @@ export async function updateSession(request: NextRequest) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.search = "";
+    // volta para onde ia depois de entrar (link do e-mail para uma tela); conferido em destinoPosLogin
+    const { pathname, search } = request.nextUrl;
+    if (pathname !== "/") loginUrl.searchParams.set("next", pathname + search);
     return NextResponse.redirect(loginUrl);
   }
 

@@ -7,6 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { contadores, membros } from "@/db/schema";
+import { destinoSeguro } from "@/lib/destino";
 
 export const ERRO_NAO_AUTORIZADO = "/login?erro=Acesso%20n%C3%A3o%20autorizado";
 
@@ -102,11 +103,11 @@ export async function requireMembro(empresaId: string) {
   return { user, papel };
 }
 
-/** Para onde mandar logo após o login (contador: empresas; cliente: portal). Sem papel: desloga. */
-export async function destinoPosLogin(user: User) {
+/** Para onde mandar logo após o login: `next` (tela que a pessoa abriu antes de entrar) se for seguro; senão contador: empresas, cliente: portal. Sem papel: desloga. */
+export async function destinoPosLogin(user: User, next?: unknown) {
   const papel = await papelDe(user.id, user.email);
   if (papel === null) return negar();
-  return papel === "contador" ? "/" : "/portal";
+  return destinoSeguro(next, papel) ?? (papel === "contador" ? "/" : "/portal");
 }
 
 /** Liga convites pendentes (mesmo e-mail, user_id null) ao usuário que acabou de entrar com e-mail confirmado. */

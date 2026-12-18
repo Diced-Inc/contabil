@@ -28,14 +28,18 @@ function validarNovaSenha(formData: FormData) {
 export async function entrar(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("senha") ?? "");
-  if (!email || !password) redirect(comErro("/login", "Informe e-mail e senha."));
+  const comNext = (erro: string) => {
+    const next = formData.get("next");
+    return `/login?${new URLSearchParams({ erro, ...(typeof next === "string" && next ? { next } : {}) })}`;
+  };
+  if (!email || !password) redirect(comNext("Informe e-mail e senha."));
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) redirect(comErro("/login", "E-mail ou senha inválidos."));
+  if (error) redirect(comNext("E-mail ou senha inválidos."));
 
   await Promise.all([vincularConvites(data.user), marcarSenhaDefinida(data.user.id)]);
-  redirect(await destinoPosLogin(data.user));
+  redirect(await destinoPosLogin(data.user, formData.get("next")));
 }
 
 export async function sair() {
@@ -94,13 +98,14 @@ export async function confirmarLink(formData: FormData) {
   }
   await vincularConvites(data.user);
 
-  if (!convite && tokenHash && type !== "recovery") redirect(await destinoPosLogin(data.user));
+  const next = campo("next");
+  if (!convite && tokenHash && type !== "recovery") redirect(await destinoPosLogin(data.user, next));
 
   // só quem passou por este link pode definir a senha sem a atual (sessão comum usa "Trocar senha")
   (await cookies()).set(COOKIE_RECUPERACAO, "1", {
     httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: MINUTOS_RECUPERACAO * 60, path: "/login",
   });
-  redirect(convite ? "/login/redefinir?convite=1" : "/login/redefinir");
+  redirect(`/login/redefinir?${new URLSearchParams({ ...(convite ? { convite: "1" } : {}), ...(next ? { next } : {}) })}`);
 }
 
 export async function trocarSenha(_: Resultado, formData: FormData): Promise<Resultado> {
@@ -146,7 +151,8 @@ export async function enviarRecuperacao(_: Resultado, formData: FormData): Promi
         console.error("[auth] generateLink recovery:", error.message);
         return { ok: true };
       }
-      const params = new URLSearchParams({ token_hash: data.properties.hashed_token, type: "recovery" });
+      const next = String(formData.get("next") ?? "");
+      const params = new URLSearchParams({ token_hash: data.properties.hashed_token, type: "recovery", ...(next.startsWith("/") ? { next } : {}) });
       const msg = emailRecuperacaoSenha({ link: `${origin}/login/confirmar?${params}` });
       const r = await enviarEmail({ para: email, ...msg });
       if (r.status !== "enviado") console.error("[auth] e-mail de recuperação:", r.status, r.erro);
@@ -182,5 +188,5 @@ export async function redefinirSenha(_: Resultado, formData: FormData): Promise<
   if (error) return { erro: msgErro(error) };
   await marcarSenhaDefinida(user.id);
   jar.delete({ name: COOKIE_RECUPERACAO, path: "/login" });
-  redirect(await destinoPosLogin(user));
+  redirect(await destinoPosLogin(user, formData.get("next")));
 }

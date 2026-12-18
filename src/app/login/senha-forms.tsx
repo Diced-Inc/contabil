@@ -54,7 +54,7 @@ export function CamposNovaSenha() {
   );
 }
 
-export function RecuperarForm({ erroInicial }: { erroInicial?: string }) {
+export function RecuperarForm({ erroInicial, next }: { erroInicial?: string; next?: string }) {
   const [estado, enviar, pendente] = useActionState<Resultado, FormData>(enviarRecuperacao, {});
   if (estado.ok) {
     return (
@@ -67,6 +67,7 @@ export function RecuperarForm({ erroInicial }: { erroInicial?: string }) {
   return (
     <form action={enviar} className="grid gap-5">
       <Erro>{erroInicial}</Erro>
+      {next && <input type="hidden" name="next" value={next} />}
       <div className="grid gap-2">
         <Label htmlFor="email">E-mail</Label>
         <Input id="email" name="email" type="email" autoComplete="email" placeholder="voce@empresa.com.br" required />
@@ -79,10 +80,11 @@ export function RecuperarForm({ erroInicial }: { erroInicial?: string }) {
   );
 }
 
-export function RedefinirForm() {
+export function RedefinirForm({ next }: { next?: string }) {
   const [estado, enviar, pendente] = useActionState<Resultado, FormData>(redefinirSenha, {});
   return (
     <form action={enviar} className="grid gap-5">
+      {next && <input type="hidden" name="next" value={next} />}
       <Erro novoLink={estado.novoLink}>{estado.erro}</Erro>
       <CamposNovaSenha />
       <Button type="submit" size="lg" className="w-full" disabled={pendente}>

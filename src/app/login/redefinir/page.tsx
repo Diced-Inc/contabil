@@ -8,7 +8,8 @@ import { Erro, RedefinirForm } from "../senha-forms";
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/login/redefinir">, "searchParams">) {
   await connection();
-  const convite = (await searchParams).convite === "1";
+  const { convite: c, next } = await searchParams;
+  const convite = c === "1";
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   const valido = !!data.user && (await cookies()).has(COOKIE_RECUPERACAO);
@@ -22,7 +23,7 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/login/redefinir">, "s
       }
     >
       {valido ? (
-        <RedefinirForm />
+        <RedefinirForm next={typeof next === "string" ? next : undefined} />
       ) : (
         <Erro novoLink>
           {`Para criar a senha, abra o link do e-mail (ele libera esta tela por ${MINUTOS_RECUPERACAO} minutos). Se o prazo passou, informe seu e-mail na próxima tela e enviamos um link novo.`}
