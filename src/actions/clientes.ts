@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { contadores, membros } from "@/db/schema";
 import { getEmpresa } from "@/app/e/[id]/empresa";
+import { assinarConvite, VALIDADE_CONVITE_DIAS } from "@/lib/convite-link";
 import { emailConvite, enviarEmail } from "@/lib/email";
 import { adminClient } from "@/supabase/admin";
 import { requireUser } from "@/supabase/server";
@@ -28,24 +29,17 @@ async function usuarioAuth(email: string) {
   return u ?? null;
 }
 
-/** Gera o link de acesso (invite para e-mail novo, magiclink se a conta já existe) e manda pelo Resend. */
+/**
+ * Manda o convite com o link NOSSO (/login/convite, vale 7 dias). O token do Supabase (que vence em 1 hora)
+ * só é gerado no clique, em `app/login/convite/route.ts`.
+ */
 async function enviarConvite(m: { id: string; email: string; nome: string | null }, empresa: string): Promise<EstadoConvite> {
-  const admin = adminClient();
-  if (!admin) return { aviso: `O cliente foi cadastrado, mas o convite não saiu. ${SEM_CHAVE}` };
-
-  const { data, error } = (await usuarioAuth(m.email))
-    ? await admin.auth.admin.generateLink({ type: "magiclink", email: m.email })
-    : await admin.auth.admin.generateLink({ type: "invite", email: m.email, options: { data: { display_name: m.nome ?? undefined } } });
-  if (error) return { erro: `Não foi possível gerar o convite: ${error.message}` };
+  if (!adminClient()) return { aviso: `O cliente foi cadastrado, mas o convite não saiu. ${SEM_CHAVE}` };
 
   const site = process.env.NEXT_PUBLIC_SITE_URL || (await headers()).get("origin");
-  const params = new URLSearchParams({
-    token_hash: data.properties.hashed_token,
-    type: data.properties.verification_type,
-    proximo: "definir-senha",
-  });
-  const link = `${site}/login/confirmar?${params}`;
-  await db.update(membros).set({ convidadoEm: new Date() }).where(eq(membros.id, m.id));
+  const convidadoEm = new Date();
+  await db.update(membros).set({ convidadoEm }).where(eq(membros.id, m.id));
+  const link = `${site}/login/convite?${new URLSearchParams({ m: m.id, t: assinarConvite(m.id, convidadoEm) })}`;
 
   const r = await enviarEmail({ para: m.email, ...emailConvite({ nome: m.nome, empresa, link }) });
   if (r.status === "enviado") return { ok: true };
@@ -53,8 +47,8 @@ async function enviarConvite(m: { id: string; email: string; nome: string | null
   return {
     aviso:
       r.status === "nao_configurado"
-        ? "Configure RESEND_API_KEY e EMAIL_FROM para enviar por e-mail. Enquanto isso, copie o link (vale 24 horas) e mande ao cliente:"
-        : `O e-mail falhou (${r.erro}). Copie o link (vale 24 horas) e mande ao cliente:`,
+        ? `Configure RESEND_API_KEY e EMAIL_FROM para enviar por e-mail. Enquanto isso, copie o link (vale ${VALIDADE_CONVITE_DIAS} dias) e mande ao cliente:`
+        : `O e-mail falhou (${r.erro}). Copie o link (vale ${VALIDADE_CONVITE_DIAS} dias) e mande ao cliente:`,
     link,
   };
 }

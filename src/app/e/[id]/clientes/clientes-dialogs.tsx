@@ -71,7 +71,7 @@ function ConviteForm({ empresaId, empresa }: { empresaId: string; empresa: strin
       </Sucesso>
     ) : (
       <Sucesso titulo={`Convite enviado para ${email}`}>
-        O link vale 24 horas. Quando o cliente criar a senha, ele aparece como <b className="font-medium text-foreground">Ativo</b> na lista.
+        O link vale 7 dias. Quando o cliente criar a senha, ele aparece como <b className="font-medium text-foreground">Ativo</b> na lista.
       </Sucesso>
     );
   }
@@ -190,14 +190,14 @@ export function ReenviarConviteDialog({ empresaId, membroId, email, nome }: { em
       </DialogTrigger>
       <DialogContent>
         {enviado ? (
-          <Sucesso titulo={`Convite reenviado para ${email}`}>O novo link vale 24 horas. O link anterior parou de funcionar.</Sucesso>
+          <Sucesso titulo={`Convite reenviado para ${email}`}>O novo link vale 7 dias. O link anterior parou de funcionar.</Sucesso>
         ) : (
           <>
             <DialogHeader>
               <DialogTitle>Reenviar o convite?</DialogTitle>
               <DialogDescription>
                 Vamos mandar um novo e-mail para <b className="font-medium text-foreground">{email}</b> com outro link para criar a senha. O link
-                anterior para de funcionar e o novo vale 24 horas.
+                anterior para de funcionar e o novo vale 7 dias.
               </DialogDescription>
             </DialogHeader>
             <Erro>{estado.erro}</Erro>

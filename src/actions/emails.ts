@@ -41,8 +41,8 @@ export async function previaEmail(empresaId: string, tipo: TipoPrevia, dados: z.
 
   switch (tipo) {
     case "convite":
-      // O link real é gerado no envio (token de 24 horas).
-      return emailConvite({ nome: d.data.nome || null, empresa, link: `${site}/login/confirmar?token_hash=exemplo&proximo=definir-senha` });
+      // O link real é gerado no envio (/login/convite assinado, vale 7 dias).
+      return emailConvite({ nome: d.data.nome || null, empresa, link: `${site}/login/convite?m=exemplo&t=exemplo` });
     case "pedido_extrato":
     case "lembrete_extrato":
       return emailPedidoExtrato({ empresa, competencia, link: portal, lembrete: tipo === "lembrete_extrato" });

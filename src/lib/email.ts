@@ -152,7 +152,7 @@ export function emailConvite({ nome, empresa, link }: { nome: string | null; emp
     titulo: saudacao,
     antes: [
       `Seu contador liberou seu acesso ao portal da <b>${esc(empresa)}</b> no ${MARCA}. Por lá você envia os extratos do mês e recebe as guias de imposto.`,
-      "Para entrar, crie sua senha. O link vale por 24 horas.",
+      "Para entrar, crie sua senha. O link vale por 7 dias.",
     ],
     botao: "Criar minha senha",
     link,
@@ -163,7 +163,7 @@ export function emailConvite({ nome, empresa, link }: { nome: string | null; emp
     texto: corpoTexto(
       saudacao,
       `Seu contador liberou seu acesso ao portal da ${empresa} no ${MARCA}. Por lá você envia os extratos do mês e recebe as guias de imposto.`,
-      `Crie sua senha neste link (vale por 24 horas):\n${link}`,
+      `Crie sua senha neste link (vale por 7 dias):\n${link}`,
       "Se não esperava este e-mail, pode ignorar.",
     ),
   };
@@ -396,9 +396,9 @@ export function emailPedidoExtrato({ empresa, competencia, link, lembrete = fals
 export function emailRecuperacaoSenha({ link }: { link: string }) {
   const html = layout({
     empresa: null,
-    previa: "Use o link para criar uma nova senha. Ele vale por 24 horas.",
+    previa: "Use o link para criar uma nova senha. Ele vale por 1 hora.",
     titulo: "Redefinir sua senha",
-    antes: ["Recebemos um pedido para redefinir a senha da sua conta.", "Clique no botão abaixo para criar uma nova senha. O link vale por 24 horas."],
+    antes: ["Recebemos um pedido para redefinir a senha da sua conta.", "Clique no botão abaixo para criar uma nova senha. O link vale por 1 hora."],
     botao: "Criar nova senha",
     link,
     rodape: "Se você não pediu, pode ignorar este e-mail: sua senha continua a mesma.",
@@ -408,7 +408,7 @@ export function emailRecuperacaoSenha({ link }: { link: string }) {
     html,
     texto: corpoTexto(
       "Recebemos um pedido para redefinir a senha da sua conta.",
-      `Crie uma nova senha neste link (vale por 24 horas):\n${link}`,
+      `Crie uma nova senha neste link (vale por 1 hora):\n${link}`,
       "Se você não pediu, pode ignorar este e-mail.",
     ),
   };
