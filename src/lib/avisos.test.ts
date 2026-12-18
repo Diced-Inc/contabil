@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avisosDoDia, etapasAvisos, guiasDoLembrete, listaPtBR, proximoPedido, type CicloAviso, type ConfigAvisos } from "./avisos";
+import { avisosDoDia, diasLembreteExtrato, etapasAvisos, retentativas, type Tentativa, guiasDoLembrete, listaPtBR, proximoPedido, type CicloAviso, type ConfigAvisos } from "./avisos";
 
 const config: ConfigAvisos = { avisosAtivos: true, diaPedidoExtrato: 1, lembretesExtratoDias: [4, 9], lembretesDasAposEnvio: [3], diasAntesVencimentoDas: [3] };
 const outubro = (c: Partial<CicloAviso> = {}): CicloAviso => ({
@@ -48,12 +48,26 @@ describe("avisosDoDia: lembretes de extrato", () => {
     expect(rodar("2026-11-10", [outubro({ status: "em_processamento", extratoSolicitadoEm: pedido })])).toEqual([]);
   });
   it("lembrete que passa do fim do mês cai no último dia", () => {
-    const fev = [{ ...outubro({ extratoSolicitadoEm: pedido }), competencia: "2027-01-01" }];
+    const fev = [{ ...outubro({ extratoSolicitadoEm: new Date("2027-02-25T11:00:00Z") }), competencia: "2027-01-01" }];
     expect(rodar("2027-02-28", fev, { diaPedidoExtrato: 25, lembretesExtratoDias: [4, 9] })).toEqual(["lembrete_extrato 2027-01-01"]);
     expect(rodar("2027-02-27", fev, { diaPedidoExtrato: 25, lembretesExtratoDias: [4, 9] })).toEqual([]);
   });
   it("cron perdido no dia do lembrete: não recupera", () => {
     expect(rodar("2026-11-06", [outubro({ extratoSolicitadoEm: pedido })])).toEqual([]);
+  });
+  it("pedido que saiu depois do dia configurado: lembretes contam do dia em que saiu", () => {
+    // avisos ligados no dia 12: o pedido sai no dia 12 e os lembretes no 16 e no 21 (não no 5 e no 10)
+    const tarde = [outubro({ extratoSolicitadoEm: new Date("2026-11-12T11:00:00Z") })];
+    expect(["2026-11-05", "2026-11-10", "2026-11-16", "2026-11-21"].map((d) => rodar(d, tarde).join())).toEqual([
+      "", "", "lembrete_extrato 2026-10-01", "lembrete_extrato 2026-10-01",
+    ]);
+  });
+  it("dia do pedido conta no fuso de São Paulo", () => {
+    const noite = [outubro({ extratoSolicitadoEm: new Date("2026-11-13T01:00:00Z") })]; // 12/11 22h em SP
+    expect(rodar("2026-11-16", noite)).toEqual(["lembrete_extrato 2026-10-01"]);
+  });
+  it("pedido no último dia do mês: lembrete não sai no mesmo dia", () => {
+    expect(diasLembreteExtrato(new Date("2026-11-30T12:00:00Z"), [4, 9])).toEqual([]);
   });
   it("no dia de um lembrete sem pedido feito, manda só o pedido", () => {
     expect(rodar("2026-11-05", [outubro()])).toEqual(["pedido_extrato 2026-10-01"]);
@@ -169,5 +183,38 @@ describe("avisosDoDia: mês encerrado sem guias", () => {
     const enviado = new Date("2026-11-10T18:00:00Z");
     expect(rodar("2026-11-13", [encerrado({ guias: [{ vencimento: "2026-11-20", enviadoEm: enviado, pagoEm: null }] })])).toEqual([]);
     expect(rodar("2026-11-17", [encerrado({ guias: [{ vencimento: "2026-11-20", enviadoEm: enviado, pagoEm: null }] })])).toEqual([]);
+  });
+});
+
+describe("retentativas", () => {
+  const hoje = "2026-11-12";
+  const ciclo = { id: "c-out", ...outubro({ extratoSolicitadoEm: pedido }) };
+  const t = (x: Partial<Tentativa>): Tentativa => ({ cicloId: "c-out", tipo: "lembrete_extrato", para: "a@x.com", dataRef: "2026-11-10", status: "erro", ...x });
+  const rodarR = (tentativas: Tentativa[], ciclos = [ciclo]) => retentativas({ hoje, tentativas, ciclos }).map((r) => `${r.tipo} ${r.para}`);
+
+  it("falha dos últimos 3 dias sai de novo, só para quem falhou", () => {
+    expect(rodarR([t({}), t({ para: "b@x.com", status: "enviado" })])).toEqual(["lembrete_extrato a@x.com"]);
+  });
+  it("falha com mais de 3 dias não volta", () => {
+    expect(rodarR([t({ dataRef: "2026-11-08" })])).toEqual([]);
+    expect(rodarR([t({ dataRef: "2026-11-09" })])).toEqual(["lembrete_extrato a@x.com"]);
+  });
+  it("não reenvia o que já foi entregue depois da falha (nem duas vezes a mesma falha)", () => {
+    expect(rodarR([t({}), t({ dataRef: "2026-11-11", status: "enviado" })])).toEqual([]);
+    expect(rodarR([t({}), t({ dataRef: "2026-11-11" })])).toEqual(["lembrete_extrato a@x.com"]);
+  });
+  it("pedido: falhou para um, entregue a outro; não repete se já recebeu em qualquer dia", () => {
+    const p = (x: Partial<Tentativa>) => t({ tipo: "pedido_extrato", ...x });
+    expect(rodarR([p({ para: "b@x.com", status: "enviado" }), p({})])).toEqual(["pedido_extrato a@x.com"]);
+    expect(rodarR([p({ status: "enviado", dataRef: "2026-11-01" }), p({})])).toEqual([]);
+  });
+  it("não reenvia o que deixou de fazer sentido (extrato chegou, guia paga)", () => {
+    expect(rodarR([t({})], [{ ...ciclo, status: "extrato_recebido" }])).toEqual([]);
+    const das = { ...ciclo, status: "das_enviado" as const, guias: [{ enviadoEm: new Date("2026-11-05T12:00:00Z"), vencimento: "2026-11-20", pagoEm: null }] };
+    expect(rodarR([t({ tipo: "lembrete_das" })], [das])).toEqual(["lembrete_das a@x.com"]);
+    expect(rodarR([t({ tipo: "lembrete_das" })], [{ ...das, guias: [{ ...das.guias[0], pagoEm: new Date() }] }])).toEqual([]);
+  });
+  it("tentativa de hoje e status nao_configurado não contam como falha a reenviar", () => {
+    expect(rodarR([t({ dataRef: hoje }), t({ status: "nao_configurado" })])).toEqual([]);
   });
 });

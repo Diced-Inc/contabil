@@ -3,7 +3,8 @@ import { competenciaAtual, nomeCompetencia, type StatusCiclo } from "./ciclo";
 import type { TipoNotificacao } from "@/db/schema";
 import { diaEmSP } from "./format";
 
-export type TipoAviso = "pedido_extrato" | "lembrete_extrato" | "lembrete_das";
+export const TIPOS_AVISO = ["pedido_extrato", "lembrete_extrato", "lembrete_das"] as const;
+export type TipoAviso = (typeof TIPOS_AVISO)[number];
 export type ConfigAvisos = {
   avisosAtivos: boolean;
   diaPedidoExtrato: number;
@@ -30,6 +31,17 @@ export const APOS_ENVIO_DAS = { min: 1, max: 15 };
 
 const ultimoDiaDoMes = (d: string) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
 export const diasEntre = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 86_400_000);
+export const somarDias = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Dias dos lembretes do extrato, contados do dia em que o pedido saiu de fato (não do dia configurado: o pedido pode
+ * sair depois, com os avisos ligados no meio do mês). O que passaria do fim do mês do pedido cai no último dia.
+ */
+export function diasLembreteExtrato(pedidoEm: Date | string, lembretes: number[]) {
+  const dia = diaEmSP(pedidoEm);
+  const fimMes = `${dia.slice(0, 8)}${ultimoDiaDoMes(dia)}`;
+  return [...new Set(lembretes.map((d) => somarDias(dia, d)).map((d) => (d > fimMes ? fimMes : d)))].filter((d) => d > dia).sort();
+}
 
 /**
  * Avisos que saem hoje ("YYYY-MM-DD" em São Paulo). `ciclos` traz o ciclo da competência atual (se existir) e os ciclos com guias em aberto (cada um com as guias enviadas).
@@ -49,7 +61,7 @@ export function avisosDoDia({ hoje, config, ciclos, membrosAtivos }: {
   if (aguardando) {
     if (dia >= Math.min(config.diaPedidoExtrato, fim) && !atual?.extratoSolicitadoEm) {
       avisos.push({ tipo: "pedido_extrato", competencia, dataRef: hoje });
-    } else if (config.lembretesExtratoDias.some((d) => Math.min(config.diaPedidoExtrato + d, fim) === dia)) {
+    } else if (atual?.extratoSolicitadoEm && diasLembreteExtrato(atual.extratoSolicitadoEm, config.lembretesExtratoDias).includes(hoje)) {
       avisos.push({ tipo: "lembrete_extrato", competencia, dataRef: hoje });
     }
   }
@@ -69,6 +81,35 @@ export function avisosDoDia({ hoje, config, ciclos, membrosAtivos }: {
     }
   }
   return avisos;
+}
+
+export type Tentativa = { cicloId: string | null; tipo: string; para: string; dataRef: string; status: string };
+export const DIAS_RETENTATIVA = 3;
+
+/**
+ * Avisos do cron que falharam (status erro) nos últimos 3 dias e ainda fazem sentido hoje: saem de novo só para quem
+ * falhou. Não reenvia se a pessoa já recebeu um do mesmo tipo e mês depois da falha (o pedido, em qualquer dia).
+ */
+export function retentativas({ hoje, tentativas, ciclos }: {
+  hoje: string; tentativas: Tentativa[]; ciclos: (CicloAviso & { id: string })[];
+}): { tipo: TipoAviso; competencia: string; para: string }[] {
+  const desde = somarDias(hoje, -DIAS_RETENTATIVA);
+  const competencia = competenciaAtual(hoje);
+  const recebeu = (f: Tentativa) =>
+    tentativas.some((t) => t.status === "enviado" && t.cicloId === f.cicloId && t.tipo === f.tipo && t.para === f.para && (t.tipo === "pedido_extrato" || t.dataRef >= f.dataRef));
+  const aindaVale = (tipo: TipoAviso, c: CicloAviso) =>
+    tipo === "lembrete_das"
+      ? c.status === "das_enviado" && guiasDoLembrete(c.guias, hoje).length > 0
+      : c.competencia === competencia && c.status === "aguardando_extrato";
+  const saida = new Map<string, { tipo: TipoAviso; competencia: string; para: string }>();
+  for (const f of tentativas) {
+    if (f.status !== "erro" || f.dataRef >= hoje || f.dataRef < desde) continue;
+    const tipo = f.tipo as TipoAviso;
+    const c = ciclos.find((x) => x.id === f.cicloId);
+    if (!c || !TIPOS_AVISO.includes(tipo) || !aindaVale(tipo, c) || recebeu(f)) continue;
+    saida.set(`${f.cicloId}|${tipo}|${f.para}`, { tipo, competencia: c.competencia, para: f.para });
+  }
+  return [...saida.values()];
 }
 
 /** Guias que entram no lembrete: enviadas, não pagas e não vencidas, da que vence antes à que vence depois. */
