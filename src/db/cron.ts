@@ -21,7 +21,8 @@ const autorizado = (request: Request) => {
  */
 export async function executarCron(request: Request, rota: Rota, rodar: () => Promise<{ ok: boolean }>) {
   if (!autorizado(request)) return new Response("Unauthorized", { status: 401 });
-  const [e] = await db.insert(cronExecucoes).values({ rota }).returning({ id: cronExecucoes.id });
+  // o registro nunca impede a rotina de rodar
+  const e = await db.insert(cronExecucoes).values({ rota }).returning({ id: cronExecucoes.id }).then(([x]) => x, (err) => void console.error("[cron] registro:", err));
   let resumo: { ok: boolean; erro?: string };
   try {
     resumo = await rodar();
@@ -29,7 +30,7 @@ export async function executarCron(request: Request, rota: Rota, rodar: () => Pr
     console.error(`[cron] ${rota}:`, err);
     resumo = { ok: false, erro: err instanceof Error ? err.message : String(err) };
   }
-  await db.update(cronExecucoes).set({ fim: new Date(), ok: resumo.ok, resumo }).where(eq(cronExecucoes.id, e.id));
+  if (e) await db.update(cronExecucoes).set({ fim: new Date(), ok: resumo.ok, resumo }).where(eq(cronExecucoes.id, e.id)).catch((err) => console.error("[cron] registro:", err));
   return Response.json(resumo, { status: resumo.ok ? 200 : 500 });
 }
 

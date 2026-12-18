@@ -100,7 +100,8 @@ const quandoSP = (d: Date) => d.toLocaleString("pt-BR", { timeZone: "America/Sao
 async function AlertaRotinas() {
   await connection();
   await requireUser();
-  const problemas = await problemasDasRotinas();
+  // o alerta nunca derruba a lista de empresas
+  const problemas = await problemasDasRotinas().catch((e) => (console.error("[rotinas]", e), []));
   if (problemas.length === 0) return null;
   return (
     <Alert className="mb-6 border-warning/25 bg-warning-soft text-warning *:data-[slot=alert-description]:text-warning/90">

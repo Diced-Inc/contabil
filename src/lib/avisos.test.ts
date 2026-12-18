@@ -214,6 +214,12 @@ describe("retentativas", () => {
     expect(rodarR([t({ tipo: "lembrete_das" })], [das])).toEqual(["lembrete_das a@x.com"]);
     expect(rodarR([t({ tipo: "lembrete_das" })], [{ ...das, guias: [{ ...das.guias[0], pagoEm: new Date() }] }])).toEqual([]);
   });
+  it("reenvio que falha de novo não estica o prazo: cada falha original tenta nos 3 dias seguintes", () => {
+    // falhou dia 8 (original), 9, 10 e 11 (reenvios): dia 12 não tenta mais
+    expect(rodarR(["2026-11-08", "2026-11-09", "2026-11-10", "2026-11-11"].map((dataRef) => t({ dataRef })))).toEqual([]);
+    // original no dia 9: dia 12 ainda é o 3º dia
+    expect(rodarR(["2026-11-09", "2026-11-10", "2026-11-11"].map((dataRef) => t({ dataRef })))).toEqual(["lembrete_extrato a@x.com"]);
+  });
   it("tentativa de hoje e status nao_configurado não contam como falha a reenviar", () => {
     expect(rodarR([t({ dataRef: hoje }), t({ status: "nao_configurado" })])).toEqual([]);
   });

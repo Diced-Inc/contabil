@@ -74,7 +74,7 @@ async function rodar({ empresaId, simular, site }: { empresaId: string | null; s
       and(
         inArray(notificacoes.empresaId, ids),
         inArray(notificacoes.tipo, [...TIPOS_AVISO]),
-        or(gte(notificacoes.dataRef, somarDias(hoje, -DIAS_RETENTATIVA)), and(eq(notificacoes.tipo, "pedido_extrato"), inArray(notificacoes.cicloId, atuais))),
+        or(gte(notificacoes.dataRef, somarDias(hoje, -(DIAS_RETENTATIVA + 1))), and(eq(notificacoes.tipo, "pedido_extrato"), inArray(notificacoes.cicloId, atuais))),
       ),
     );
   // Já entregues: os de hoje e o pedido da competência atual em qualquer dia (por destinatário).

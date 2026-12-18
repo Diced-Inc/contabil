@@ -20,7 +20,8 @@ export async function atualizarAgora(): Promise<{ ok: boolean; mensagem: string 
   await requireUser();
   const estado = await estadoSync();
   if (estado.rodando) return { ok: true, mensagem: "Já está atualizando. A lista se renova sozinha." };
-  const espera = Math.ceil((estado.liberaEm - Date.now()) / 60_000);
+  // parada no meio ou com erro retoma na hora (sincronizarLicitacoes deixa); senão, uma passada a cada 10 min
+  const espera = estado.parcial || estado.erro ? 0 : Math.ceil((estado.liberaEm - Date.now()) / 60_000);
   if (espera > 0) return { ok: false, mensagem: `Atualizado há pouco. Tente de novo em ${espera} min.` };
   const ufs = await ufsParaSincronizar();
   // a tela (dinâmica) acompanha com router.refresh enquanto o estado diz "rodando"

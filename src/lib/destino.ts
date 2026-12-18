@@ -10,7 +10,8 @@ export function destinoSeguro(next: unknown, papel: "contador" | "cliente"): str
   } catch {
     return null;
   }
-  if (u.origin !== "http://interno") return null;
+  // "/.//host" normaliza para pathname "//host", que o navegador lê como outro site
+  if (u.origin !== "http://interno" || u.pathname.startsWith("//")) return null;
   const caminho = u.pathname + u.search;
   if (/^\/login(\/|$)/.test(u.pathname) || u.pathname.startsWith("/api/")) return null;
   if (papel === "cliente" && !/^\/portal(\/|$)/.test(u.pathname)) return null;

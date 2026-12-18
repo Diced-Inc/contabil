@@ -12,6 +12,9 @@ describe("destinoSeguro", () => {
       expect(d === null || (d.startsWith("/") && !d.startsWith("//"))).toBe(true);
     }
     expect(destinoSeguro("//evil.com", "contador")).toBeNull();
+    expect(destinoSeguro("/.//evil.com", "contador")).toBeNull();
+    expect(destinoSeguro("/x/..//evil.com", "contador")).toBeNull();
+    expect(destinoSeguro("/%2e//evil.com", "contador")).toBeNull();
     expect(destinoSeguro("/\\evil.com", "contador")).toBeNull();
     expect(destinoSeguro("/\t/evil.com", "contador")).toBeNull();
   });

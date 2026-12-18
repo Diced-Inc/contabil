@@ -89,6 +89,8 @@ export const DIAS_RETENTATIVA = 3;
 /**
  * Avisos do cron que falharam (status erro) nos últimos 3 dias e ainda fazem sentido hoje: saem de novo só para quem
  * falhou. Não reenvia se a pessoa já recebeu um do mesmo tipo e mês depois da falha (o pedido, em qualquer dia).
+ * Só a falha original conta (sem erro na véspera): a reenviada que falha de novo não reinicia os 3 dias.
+ * `tentativas` precisa vir desde hoje - (DIAS_RETENTATIVA + 1), para ver a véspera da mais antiga.
  */
 export function retentativas({ hoje, tentativas, ciclos }: {
   hoje: string; tentativas: Tentativa[]; ciclos: (CicloAviso & { id: string })[];
@@ -104,6 +106,8 @@ export function retentativas({ hoje, tentativas, ciclos }: {
   const saida = new Map<string, { tipo: TipoAviso; competencia: string; para: string }>();
   for (const f of tentativas) {
     if (f.status !== "erro" || f.dataRef >= hoje || f.dataRef < desde) continue;
+    const vespera = somarDias(f.dataRef, -1);
+    if (tentativas.some((t) => t.status === "erro" && t.cicloId === f.cicloId && t.tipo === f.tipo && t.para === f.para && t.dataRef === vespera)) continue;
     const tipo = f.tipo as TipoAviso;
     const c = ciclos.find((x) => x.id === f.cicloId);
     if (!c || !TIPOS_AVISO.includes(tipo) || !aindaVale(tipo, c) || recebeu(f)) continue;
