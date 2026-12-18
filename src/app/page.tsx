@@ -10,6 +10,7 @@ import { Topo } from "@/components/topo";
 import { NovaEmpresaDialog } from "@/components/empresa-form";
 import { Carregando, EmptyState, PageHeader } from "@/components/page-header";
 import { db } from "@/db";
+import { membroTemSenha } from "@/db/acesso";
 import { ciclosMensais, documentosRecebidos, empresas, guias, membros } from "@/db/schema";
 import { competenciaAtual, nomeCompetencia, STATUS_CICLO, type StatusCiclo } from "@/lib/ciclo";
 import { resumoGuias } from "@/lib/guias";
@@ -47,9 +48,9 @@ async function paineis(competencia: string, hj: string) {
       .from(documentosRecebidos)
       .where(isNull(documentosRecebidos.processadoEm))
       .groupBy(documentosRecebidos.empresaId),
-    db.select({ empresaId: membros.empresaId, userId: membros.userId, aceitoEm: membros.aceitoEm }).from(membros),
+    db.select({ empresaId: membros.empresaId, ativo: membroTemSenha }).from(membros),
   ]);
-  const comCliente = new Set(clientes.filter((c) => c.userId && c.aceitoEm).map((c) => c.empresaId));
+  const comCliente = new Set(clientes.filter((c) => c.ativo).map((c) => c.empresaId));
   const convidadas = new Set(clientes.map((c) => c.empresaId));
   const guiasDe = Map.groupBy(abertas, (g) => g.empresaId);
   return (empresaId: string): Painel => {

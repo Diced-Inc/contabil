@@ -327,6 +327,15 @@ export const contadores = pgTable("contadores", {
   createdAt: createdAt(),
 });
 
+/**
+ * Quem já criou a própria senha (user_id de auth.users). Não dá para usar auth.users.encrypted_password: o Supabase
+ * põe uma senha aleatória ao confirmar convite ou link mágico. Gravado ao definir a senha e a cada login com senha.
+ */
+export const senhasDefinidas = pgTable("senhas_definidas", {
+  userId: uuid("user_id").primaryKey(),
+  definidaEm: timestamp("definida_em", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Acesso do cliente ao portal de uma empresa. user_id fica null até o primeiro login com o e-mail convidado. */
 export const membros = pgTable("membros", {
   id: id(),
@@ -421,7 +430,11 @@ export type TipoNotificacao =
   | "convite" | "pedido_extrato" | "lembrete_extrato" | "extrato_recebido" | "extrato_por_fora" | "das_disponivel" | "lembrete_das"
   | "das_pago" | "guias_disponiveis" | "recuperacao_senha";
 
-/** Histórico e idempotência dos e-mails: um por (ciclo, tipo, destinatário, dia). */
+/** Avisos do cron: no máximo um por (ciclo, tipo, destinatário, dia). Os demais (eventos) gravam uma linha por envio. */
+export const TIPOS_CRON = ["pedido_extrato", "lembrete_extrato", "lembrete_das"] as const satisfies TipoNotificacao[];
+export const CRON_WHERE = sql.raw(`tipo in (${TIPOS_CRON.map((t) => `'${t}'`).join(", ")})`);
+
+/** Histórico dos e-mails; a idempotência do cron é o índice parcial notificacoes_cron_unico. */
 export const notificacoes = pgTable("notificacoes", {
   id: id(),
   empresaId: uuid("empresa_id").notNull().references(() => empresas.id, { onDelete: "cascade" }),
@@ -434,7 +447,7 @@ export const notificacoes = pgTable("notificacoes", {
   erro: text("erro"),
   dataRef: date("data_ref").notNull().default(sql`(now() at time zone 'America/Sao_Paulo')::date`),
   createdAt: createdAt(),
-}, (t) => [unique().on(t.cicloId, t.tipo, t.para, t.dataRef)]);
+}, (t) => [uniqueIndex("notificacoes_cron_unico").on(t.cicloId, t.tipo, t.para, t.dataRef).where(CRON_WHERE)]);
 
 export type CicloMensal = typeof ciclosMensais.$inferSelect;
 export type StatusCiclo = CicloMensal["status"];

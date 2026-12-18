@@ -1,20 +1,40 @@
 "use client";
 
-import { useActionState } from "react";
-import { CircleAlert, KeyRound, MailCheck, Send } from "lucide-react";
+import { useActionState, type ReactNode } from "react";
+import { useFormStatus } from "react-dom";
+import Link from "next/link";
+import { ArrowRight, CircleAlert, KeyRound, MailCheck, Send } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { enviarRecuperacao, redefinirSenha, type Resultado } from "./actions";
 
-export function Erro({ children }: { children?: string }) {
+export function Erro({ children, novoLink }: { children?: string; novoLink?: boolean }) {
   if (!children) return null;
   return (
     <Alert variant="destructive">
       <CircleAlert />
-      <AlertDescription>{children}</AlertDescription>
+      <AlertDescription>
+        {children}
+        {novoLink && (
+          <Link href="/login/recuperar" className="mt-1 block font-medium underline underline-offset-4">
+            Peça um novo link aqui
+          </Link>
+        )}
+      </AlertDescription>
     </Alert>
+  );
+}
+
+/** Botão da página /login/confirmar: desliga no envio para não gastar o link duas vezes. */
+export function BotaoContinuar({ children }: { children: ReactNode }) {
+  const { pending } = useFormStatus();
+  return (
+    <Button type="submit" size="lg" className="w-full" disabled={pending}>
+      {children}
+      <ArrowRight />
+    </Button>
   );
 }
 
@@ -63,7 +83,7 @@ export function RedefinirForm() {
   const [estado, enviar, pendente] = useActionState<Resultado, FormData>(redefinirSenha, {});
   return (
     <form action={enviar} className="grid gap-5">
-      <Erro>{estado.erro}</Erro>
+      <Erro novoLink={estado.novoLink}>{estado.erro}</Erro>
       <CamposNovaSenha />
       <Button type="submit" size="lg" className="w-full" disabled={pendente}>
         <KeyRound />

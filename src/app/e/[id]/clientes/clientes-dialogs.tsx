@@ -3,7 +3,8 @@
 import { useActionState, useState, useTransition, type ReactNode } from "react";
 import { CircleCheck, Copy, FileUp, MailPlus, Receipt, Send, TriangleAlert, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
-import { convidarCliente, reenviarConvite, removerCliente, type EstadoConvite } from "@/actions/clientes";
+import { convidarCliente, reenviarConvite, removerCliente } from "@/actions/clientes";
+import type { EstadoConvite } from "@/db/acesso";
 import { Erro } from "@/app/login/senha-forms";
 import { VerEmail } from "@/components/ver-email";
 import { Alert, AlertDescription } from "@/components/ui/alert";

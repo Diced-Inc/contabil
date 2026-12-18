@@ -183,6 +183,20 @@
       "when": 1795890125497,
       "tag": "0025_capital_relatorios_anteriores",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797617114265,
+      "tag": "0026_senhas_definidas",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797617560515,
+      "tag": "0027_notificacoes_eventos",
+      "breakpoints": true
     }
   ]
 }

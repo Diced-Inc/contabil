@@ -9,7 +9,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Carregando, EmptyState, PageHeader, TablePanel } from "@/components/page-header";
 import { db } from "@/db";
 import { membros, notificacoes } from "@/db/schema";
-import { ROTULO_NOTIFICACAO } from "@/lib/avisos";
+import { EMAIL_MEMBRO, membroTemSenha } from "@/db/acesso";
+import { diasEntre, ROTULO_NOTIFICACAO } from "@/lib/avisos";
+import { hoje } from "@/lib/format";
 import { adminClient } from "@/supabase/admin";
 import { getEmpresa } from "../empresa";
 import { ConvidarClienteDialog, ReenviarConviteDialog, RemoverClienteDialog } from "./clientes-dialogs";
@@ -24,6 +26,13 @@ const STATUS_AVISO = {
 const traco =<span className="text-muted-foreground">-</span>;
 const quando = (d: Date | null) =>
   d ? d.toLocaleString("pt-BR", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : traco;
+
+const diaSP = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
+/** "convite enviado hoje", "ontem", "há N dias". */
+function enviadoHa(d: Date) {
+  const n = diasEntre(diaSP(d), hoje());
+  return `convite enviado ${n <= 0 ? "hoje" : n === 1 ? "ontem" : `há ${n} dias`}`;
+}
 
 async function Clientes({ params }: PageProps<"/e/[id]/clientes">) {
   await connection();
@@ -40,9 +49,9 @@ async function Clientes({ params }: PageProps<"/e/[id]/clientes">) {
       id: membros.id,
       nome: membros.nome,
       email: membros.email,
-      userId: membros.userId,
+      ativo: membroTemSenha,
       convidadoEm: membros.convidadoEm,
-      ultimoAcesso: sql`(select last_sign_in_at from auth.users u where u.id = ${membros.userId})`.mapWith(membros.convidadoEm),
+      ultimoAcesso: sql`(select last_sign_in_at from auth.users u where lower(u.email) = ${EMAIL_MEMBRO})`.mapWith(membros.convidadoEm),
     })
     .from(membros)
     .where(eq(membros.empresaId, id))
@@ -92,18 +101,21 @@ async function Clientes({ params }: PageProps<"/e/[id]/clientes">) {
                     </div>
                   </TableCell>
                   <TableCell>
-                    {m.userId ? (
+                    {m.ativo ? (
                       <Badge variant="success">Ativo</Badge>
                     ) : (
-                      <Badge variant="warning" title="O cliente ainda não criou a senha pelo link do e-mail.">Aguardando aceite</Badge>
+                      <div className="grid justify-items-start gap-1">
+                        <Badge variant="warning" title="O cliente ainda não criou a senha. Até lá, dá para reenviar o convite.">Pendente</Badge>
+                        <span className="text-xs text-muted-foreground">{enviadoHa(m.convidadoEm)}</span>
+                      </div>
                     )}
                   </TableCell>
                   <TableCell className="text-muted-foreground tabular-nums">{quando(m.convidadoEm)}</TableCell>
                   <TableCell className="text-muted-foreground tabular-nums">{m.ultimoAcesso ? quando(m.ultimoAcesso) : "Nunca entrou"}</TableCell>
                   <TableCell className="pr-3">
                     <div className="flex justify-end gap-1.5">
-                      {!m.userId && <ReenviarConviteDialog empresaId={id} membroId={m.id} email={m.email} nome={m.nome} />}
-                      <RemoverClienteDialog empresaId={id} membroId={m.id} quem={m.nome || m.email} empresa={empresa.razaoSocial} ativo={!!m.userId} />
+                      {!m.ativo && <ReenviarConviteDialog empresaId={id} membroId={m.id} email={m.email} nome={m.nome} />}
+                      <RemoverClienteDialog empresaId={id} membroId={m.id} quem={m.nome || m.email} empresa={empresa.razaoSocial} ativo={m.ativo} />
                     </div>
                   </TableCell>
                 </TableRow>

@@ -1,26 +1,34 @@
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
-import { enviarEmail, type Email } from "@/lib/email";
+import { enviarEmail, type Email, type ResultadoEmail } from "@/lib/email";
 import { adminClient } from "@/supabase/admin";
 import { createClient } from "@/supabase/server";
 import { db } from ".";
-import { ciclosMensais, guias, notificacoes, type TipoNotificacao } from "./schema";
+import { CRON_WHERE, TIPOS_CRON, ciclosMensais, guias, notificacoes, type TipoNotificacao } from "./schema";
 
-/** Envia e registra a tentativa (uma linha por ciclo/tipo/destinatário/dia; nova tentativa no mesmo dia atualiza). */
-export async function notificar(
-  base: { empresaId: string; cicloId: string; tipo: TipoNotificacao },
-  para: string,
-  email: Omit<Email, "para">,
-) {
+const ehCron = (t: TipoNotificacao) => (TIPOS_CRON as readonly TipoNotificacao[]).includes(t);
+
+type BaseNotificacao = { empresaId: string; cicloId: string | null; tipo: TipoNotificacao };
+
+/**
+ * Grava a tentativa no histórico. E-mail de evento (convite, extrato recebido, guia paga...) vira uma linha a cada envio;
+ * os do cron atualizam a linha do dia (nova tentativa no mesmo dia não duplica).
+ */
+export async function registrarNotificacao(base: BaseNotificacao, para: string, assunto: string, r: ResultadoEmail) {
+  const v = { status: r.status, resendId: r.id ?? null, erro: r.erro ?? null, assunto };
+  const q = db.insert(notificacoes).values({ ...base, para, ...v });
+  if (!ehCron(base.tipo) || !base.cicloId) return void (await q);
+  await q.onConflictDoUpdate({
+    target: [notificacoes.cicloId, notificacoes.tipo, notificacoes.para, notificacoes.dataRef],
+    targetWhere: CRON_WHERE,
+    set: { ...v, createdAt: new Date() },
+  });
+}
+
+/** Envia e registra a tentativa (ver registrarNotificacao). */
+export async function notificar(base: BaseNotificacao, para: string, email: Omit<Email, "para">) {
   const r = await enviarEmail({ para, ...email });
   if (r.status === "erro") console.error(`[notificacao] ${base.tipo} para ${para}:`, r.erro);
-  const v = { status: r.status, resendId: r.id ?? null, erro: r.erro ?? null, assunto: email.assunto };
-  await db
-    .insert(notificacoes)
-    .values({ ...base, para, ...v })
-    .onConflictDoUpdate({
-      target: [notificacoes.cicloId, notificacoes.tipo, notificacoes.para, notificacoes.dataRef],
-      set: { ...v, createdAt: new Date() },
-    });
+  await registrarNotificacao(base, para, email.assunto, r);
   return r.status;
 }
 

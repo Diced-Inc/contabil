@@ -5,6 +5,7 @@ import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db";
+import { membroTemSenha } from "@/db/acesso";
 import { ciclosMensais, contasBancarias, guias, membros, type Empresa } from "@/db/schema";
 import { proximoPedido } from "@/lib/avisos";
 import { fmtData, hoje } from "@/lib/format";
@@ -19,7 +20,7 @@ export async function PortalCard({ empresa }: { empresa: Empresa }) {
   const id = empresa.id;
   const [lista, [{ contas }], abertas] = await Promise.all([
     db
-      .select({ email: membros.email, userId: membros.userId, aceitoEm: membros.aceitoEm })
+      .select({ email: membros.email, ativo: membroTemSenha })
       .from(membros)
       .where(eq(membros.empresaId, id))
       .orderBy(asc(membros.convidadoEm)),
@@ -36,7 +37,7 @@ export async function PortalCard({ empresa }: { empresa: Empresa }) {
     g.abertas > 0 && plural(g.abertas, "guia em aberto", "guias em aberto"),
     g.vencidas > 0 && plural(g.vencidas, "guia vencida", "guias vencidas"),
   ].filter(Boolean).join(", ");
-  const ativos = lista.filter((m) => m.userId && m.aceitoEm);
+  const ativos = lista.filter((m) => m.ativo);
   const faltaDados = [
     !empresa.cidade && "cidade",
     !empresa.uf && "UF",

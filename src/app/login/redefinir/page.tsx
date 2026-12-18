@@ -1,10 +1,9 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
 import { createClient } from "@/supabase/server";
 import { Casca } from "../casca";
-import { COOKIE_RECUPERACAO } from "../recuperacao";
+import { COOKIE_RECUPERACAO, MINUTOS_RECUPERACAO } from "../recuperacao";
 import { Erro, RedefinirForm } from "../senha-forms";
 
 async function Conteudo({ searchParams }: Pick<PageProps<"/login/redefinir">, "searchParams">) {
@@ -25,12 +24,9 @@ async function Conteudo({ searchParams }: Pick<PageProps<"/login/redefinir">, "s
       {valido ? (
         <RedefinirForm />
       ) : (
-        <div className="grid gap-4">
-          <Erro>Link inválido ou expirado.</Erro>
-          <Link href="/login/recuperar" className="text-sm font-medium underline underline-offset-4">
-            Pedir um novo link
-          </Link>
-        </div>
+        <Erro novoLink>
+          {`Para criar a senha, abra o link do e-mail (ele libera esta tela por ${MINUTOS_RECUPERACAO} minutos). Se o prazo passou, informe seu e-mail na próxima tela e enviamos um link novo.`}
+        </Erro>
       )}
     </Casca>
   );
