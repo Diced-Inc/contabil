@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, CircleCheck, FlaskConical, Info, Plus, RotateCcw, Save, X } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ANTES_DAS, APOS_ENVIO_DAS, DIA_PEDIDO, etapasAvisos, LEMBRETE_EXTRATO, PADRAO_AVISOS, type ConfigAvisos, type TipoAviso } from "@/lib/avisos";
 import { nomeCompetencia } from "@/lib/ciclo";
+import { useAcao } from "@/components/use-acao";
 
 type Simulacao = { hoje?: string; avisos: { tipo: TipoAviso; competencia: string; para: string; status: string }[]; erro?: string };
 
@@ -99,7 +100,7 @@ export function AvisosForm({ empresaId, config, hoje, emailOk, clientesAtivos }:
   const [apos, setApos] = useState(config.lembretesDasAposEnvio);
   const [antes, setAntes] = useState(config.diasAntesVencimentoDas);
   const [estado, enviar, salvando] = useActionState<EstadoAvisos, FormData>(salvarAvisos.bind(null, empresaId), {});
-  const [simulando, iniciar] = useTransition();
+  const [simulando, iniciar] = useAcao();
   const [simulacao, setSimulacao] = useState<Simulacao | null>(null);
   useEffect(() => {
     if (estado.ok) toast.success("Avisos salvos.");

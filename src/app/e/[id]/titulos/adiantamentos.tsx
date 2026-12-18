@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, HandCoins, Undo2 } from "lucide-react";
@@ -21,6 +21,7 @@ import { cents, fmtData, fmtValor, fromCents, parseValorBR, valorParaInput } fro
 import type { TipoTitulo } from "@/lib/operacoes";
 import { montarPrevia, PreviaLancamentos } from "../conciliacao/previa-lancamentos";
 import type { CompensacaoLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 /** Adiantamento com saldo (centavos), serializável para o cliente. */
 export type AdiantamentoView = {
@@ -39,7 +40,7 @@ export function CompensarDialog({ empresaId, titulo, adiantamentos, contas, fech
   const [adId, setAdId] = useState(adiantamentos[0]?.id ?? "");
   const ad = adiantamentos.find((a) => a.id === adId);
   const [valor, setValor] = useState(() => valorParaInput(fromCents(Math.min(titulo.saldo, adiantamentos[0]?.saldo ?? 0))));
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const papel = contas.find((c) => c.papel === (titulo.tipo === "receber" ? "clientes" : "fornecedores"))?.id;
   const previa = montarPrevia(() => {
     if (!ad) throw new Error("Escolha o adiantamento.");
@@ -160,7 +161,7 @@ export function AdiantamentosLista({ empresaId, adiantamentos, compensacoes }: {
 
 function DesfazerCompensacao({ empresaId, lancamentoId }: { empresaId: string; lancamentoId: string }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   return (
     <Button variant="ghost" size="icon-sm" aria-label="Desfazer compensação" title="Desfazer compensação (estorno; o título volta a ficar em aberto)"
       disabled={pendente} onClick={() => iniciar(async () => {

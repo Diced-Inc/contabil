@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { desfazerConciliacao } from "@/actions/conciliacao";
@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAcao } from "@/components/use-acao";
 
 /** dataSugerida: a do lançamento se o mês dele está aberto, senão hoje (calculada no servidor). */
 export function EstornarDialog({ empresaId, lancamentoId, numero, dataSugerida }: {
@@ -59,7 +60,7 @@ export function DesfazerConciliacaoDialog({ empresaId, transacaoId, numero }: { 
   const router = useRouter();
   const [aberta, setAberta] = useState(false);
   const [erro, setErro] = useState<string>();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const desfazer = () =>
     iniciar(async () => {
       const r = await desfazerConciliacao(empresaId, transacaoId);

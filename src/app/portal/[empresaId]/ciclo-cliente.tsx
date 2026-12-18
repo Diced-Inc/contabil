@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, CloudUpload, FilePlus2, FileText, MessageCircle, Send, X } from "lucide-react";
 import { cn } from "cn";
@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtTamanho, MAX_DOCUMENTO, mimeDocumento } from "@/lib/ciclo";
 import { createClient } from "@/supabase/client";
+import { useAcao } from "@/components/use-acao";
 
 const ACCEPT = ".ofx,.csv,.pdf,.png,.jpg,.jpeg,.xml,.zip";
 const selectCls =
@@ -24,6 +25,8 @@ function problema(f: File) {
   if (f.size > MAX_DOCUMENTO) return "Maior que 10 MB";
   return null;
 }
+
+const SEM_AVISO = " Não conseguimos avisar o contador por e-mail agora; ele verá no sistema.";
 
 type PropsEnvio = { empresaId: string; contas: { id: string; nome: string }[] };
 
@@ -36,7 +39,7 @@ export function EnvioExtratos({ empresaId, contas, onEnviado }: PropsEnvio & { o
   const [observacao, setObservacao] = useState("");
   const [arrastando, setArrastando] = useState(false);
   const [etapa, setEtapa] = useState<string | null>(null);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const validos = arquivos.filter((f) => !problema(f));
   const escolheConta = contas.length > 1;
 
@@ -58,12 +61,14 @@ export function EnvioExtratos({ empresaId, contas, onEnviado }: PropsEnvio & { o
         }
         setEtapa("Finalizando...");
         const r = await registrarEnvio(empresaId, {
+          competencia: p.competencia,
           arquivos: p.envios.map((e, i) => ({ path: e.path, nome: validos[i].name })),
           contaBancariaId: contaId && contaId !== "outro" ? contaId : null,
           observacao,
         });
         if ("erro" in r) return void toast.error(r.erro);
-        toast.success(r.qtd === 1 ? "Arquivo enviado. O contador já foi avisado." : `${r.qtd} arquivos enviados. O contador já foi avisado.`);
+        const aviso = r.avisado ? " O contador já foi avisado." : SEM_AVISO;
+        toast.success(r.qtd === 1 ? `Arquivo recebido.${aviso}` : `${r.qtd} arquivos recebidos.${aviso}`);
         setArquivos([]);
         setObservacao("");
         onEnviado?.();
@@ -162,12 +167,12 @@ export function EnvioExtratos({ empresaId, contas, onEnviado }: PropsEnvio & { o
 /** "Já paguei" de uma guia: confirma e avisa o contador. */
 export function JaPaguei({ empresaId, guiaId, nome, size = "default" }: { empresaId: string; guiaId: string; nome: string; size?: "default" | "sm" }) {
   const [aberta, setAberta] = useState(false);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const confirmar = () =>
     iniciar(async () => {
       const r = await marcarGuiaPaga(empresaId, guiaId);
       if ("erro" in r) return void toast.error(r.erro);
-      toast.success(r.todasPagas ? "Pagamento registrado. Todas as guias do mês estão pagas. Obrigado!" : "Pagamento registrado. Obrigado!");
+      toast.success(`${r.todasPagas ? "Pagamento registrado. Todas as guias do mês estão pagas." : "Pagamento registrado."}${r.avisado ? " Obrigado!" : SEM_AVISO}`);
       setAberta(false);
     });
   return (
@@ -197,12 +202,12 @@ export function JaPaguei({ empresaId, guiaId, nome, size = "default" }: { empres
 export function JaEnviei({ empresaId }: { empresaId: string }) {
   const [aberta, setAberta] = useState(false);
   const [nota, setNota] = useState("");
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const confirmar = () =>
     iniciar(async () => {
       const r = await avisarExtratoPorFora(empresaId, nota);
       if ("erro" in r) return void toast.error(r.erro);
-      toast.success("Pronto. O contador já foi avisado.");
+      toast.success(r.avisado ? "Pronto. O contador já foi avisado." : `Recebido.${SEM_AVISO}`);
       setAberta(false);
     });
   return (

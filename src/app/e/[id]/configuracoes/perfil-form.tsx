@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useTransition } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import { ImageUp, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { atualizarFoto, removerFoto, salvarNome } from "@/actions/perfil";
@@ -10,12 +10,13 @@ import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAcao } from "@/components/use-acao";
 
 const TIPOS = "image/png,image/jpeg,image/webp";
 
 export function PerfilForm({ nome, email, avatarUrl }: { nome: string; email: string; avatarUrl: string | null }) {
   const arquivo = useRef<HTMLInputElement>(null);
-  const [enviando, iniciar] = useTransition();
+  const [enviando, iniciar] = useAcao();
   const [estado, enviar, salvando] = useActionState<Resultado, FormData>(salvarNome, {});
   useEffect(() => {
     if (estado.ok) toast.success("Nome salvo.");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useTransition } from "react";
+import { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { baixarDocumento, marcarProcessado } from "@/actions/ciclo";
 import { Button } from "@/components/ui/button";
 import { extensao } from "@/lib/ciclo";
 import { ImportarOfxDialog, type Inicial } from "../bancos/importar-ofx-dialog";
+import { useAcao } from "@/components/use-acao";
 
 type Conta = { id: string; nome: string; numero: string | null };
 
@@ -18,7 +19,7 @@ export function DocumentoAcoes({ empresaId, documento, contas }: {
   contas: Conta[];
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const importavel = ["ofx", "csv", "pdf"].includes(extensao(documento.nome));
 
   // Estável entre renders: o diálogo baixa o arquivo uma vez ao abrir.

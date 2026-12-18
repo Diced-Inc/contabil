@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { CalendarCheck2, Play, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -13,12 +13,13 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { MOTIVOS_ENCERRAMENTO, nomeCompetencia, tituloCompetencia, type MotivoEncerramento } from "@/lib/ciclo";
+import { useAcao } from "@/components/use-acao";
 
 /** "Começar processamento": o cliente vê "Em processamento" no portal. Não manda e-mail. */
 export function ProcessarBotao({ empresaId, competencia, variant = "default" }: {
   empresaId: string; competencia: string; variant?: "default" | "outline";
 }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const executar = () =>
     iniciar(async () => {
       const r = await iniciarProcessamento(empresaId, competencia);
@@ -34,7 +35,7 @@ export function ProcessarBotao({ empresaId, competencia, variant = "default" }: 
 }
 
 export function ReabrirBotao({ empresaId, competencia }: { empresaId: string; competencia: string }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const executar = () =>
     iniciar(async () => {
       const r = await reabrirCiclo(empresaId, competencia);
@@ -60,7 +61,7 @@ export function EncerrarDialog({ empresaId, competencia }: { empresaId: string; 
   const [motivo, setMotivo] = useState<MotivoEncerramento | null>(null);
   const [observacao, setObservacao] = useState("");
   const [erro, setErro] = useState<string>();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const confirmar = () =>
     iniciar(async () => {
       if (!motivo) return setErro("Escolha o motivo.");

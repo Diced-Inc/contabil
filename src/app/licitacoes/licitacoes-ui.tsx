@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, BookmarkCheck, BookmarkPlus, Check, FileText, Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { MODALIDADES, STATUS_SALVA, UFS, type StatusSalva } from "@/lib/licitacoes";
 import type { ArquivoPncp } from "@/lib/pncp";
+import { useAcao } from "@/components/use-acao";
 
 const selectCls =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -29,7 +30,7 @@ type Empresa = { id: string; nome: string };
 /** "Atualizar agora": dispara a sincronização e recarrega a lista a cada 10 s enquanto ela roda. */
 export function AtualizarAgora({ rodando }: { rodando: boolean }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [acompanhando, setAcompanhando] = useState(false);
   const ativo = rodando || acompanhando;
   useEffect(() => {
@@ -69,7 +70,7 @@ export function AtualizarAgora({ rodando }: { rodando: boolean }) {
 }
 
 export function SalvarBotao({ licitacaoId, salva }: { licitacaoId: string; salva: boolean }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [otimista, setOtimista] = useState(salva);
   const [salvaAntes, setSalvaAntes] = useState(salva);
   if (salva !== salvaAntes) {
@@ -104,7 +105,7 @@ export function SalvarBotao({ licitacaoId, salva }: { licitacaoId: string; salva
 /** Lista o edital e anexos do PNCP quando abre (não fica no banco). */
 export function ArquivosBotao({ licitacaoId }: { licitacaoId: string }) {
   const [estado, setEstado] = useState<{ arquivos?: ArquivoPncp[]; erro?: string } | null>(null);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   return (
     <Popover
       onOpenChange={(aberto) => {
@@ -155,7 +156,7 @@ export function ArquivosBotao({ licitacaoId }: { licitacaoId: string }) {
 export function SalvaControles({ id, status, empresaId, nota, empresas }: {
   id: string; status: StatusSalva; empresaId: string | null; nota: string | null; empresas: Empresa[];
 }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [texto, setTexto] = useState(nota ?? "");
   const [salvo, setSalvo] = useState(nota ?? "");
   const salvar = (dados: Parameters<typeof atualizarSalva>[1]) =>
@@ -217,7 +218,7 @@ export function SalvaControles({ id, status, empresaId, nota, empresas }: {
 }
 
 export function RemoverSalva({ licitacaoId }: { licitacaoId: string }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   return (
     <Button
       size="icon-sm"
@@ -362,7 +363,7 @@ export function BuscaDialog({ inicial = {}, empresas, municipios, gatilho }: {
 }
 
 export function BuscaAcoes({ id, ativa }: { id: string; ativa: boolean }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   return (
     <div className="flex items-center gap-1">
       <label className="mr-1 flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">

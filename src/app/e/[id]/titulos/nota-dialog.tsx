@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +17,7 @@ import { contasDeContrapartida, type TipoTitulo } from "@/lib/operacoes";
 import { acharConta, NOMES_RETENCAO, TIPOS_RETENCAO, type TipoRetencao } from "@/lib/tributos";
 import { PreviaLancamentos } from "../conciliacao/previa-lancamentos";
 import { previaNota } from "./previa-nota";
+import { useAcao } from "@/components/use-acao";
 
 const selectCls =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -54,7 +55,7 @@ function Form({ empresaId, cnpj, contas, fechados, lembradas, tipoInicial, onFei
   tipoInicial: TipoTitulo; onFeito: () => void;
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [tipo, setTipo] = useState<TipoTitulo>(tipoInicial);
   const [numero, setNumero] = useState("");
   const [serie, setSerie] = useState("");

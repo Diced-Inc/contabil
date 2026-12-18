@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Ban, CircleAlert, Plus, Save } from "lucide-react";
 import { toast } from "sonner";
 import type { EstadoForm } from "@/actions/empresas";
@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { fmtValor } from "@/lib/format";
 import type { TipoTitulo } from "@/lib/titulos";
 import type { TituloLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 function Erro({ msg }: { msg?: string }) {
   if (!msg) return null;
@@ -108,7 +109,7 @@ export function TituloDialog({ empresaId, tipo, contas }: { empresaId: string; t
 export function CancelarTituloDialog({ empresaId, titulo }: { empresaId: string; titulo: TituloLinha }) {
   const [aberta, setAberta] = useState(false);
   const [erro, setErro] = useState<string>();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const cancelar = () =>
     iniciar(async () => {
       const r = await cancelarTituloAction(empresaId, titulo.id);

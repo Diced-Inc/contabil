@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-  competenciaAtual, mimeDocumento, nomeParaPath, proximoStatus, somarMeses, statusPelasGuias, TransicaoInvalida,
+  competenciaAtual, competenciaDoEnvio, mimeDocumento, nomeParaPath, proximoStatus, somarMeses, statusPelasGuias, TransicaoInvalida,
 } from "./ciclo";
+
+describe("competenciaDoEnvio", () => {
+  it("aceita a competência atual", () => {
+    expect(competenciaDoEnvio("2026-11-01", "2026-12-18")).toBe("2026-11-01");
+  });
+  it("aceita a anterior só no dia 1 (upload que atravessou a meia-noite do último dia)", () => {
+    expect(competenciaDoEnvio("2026-11-01", "2027-01-01")).toBe("2026-11-01");
+    expect(competenciaDoEnvio("2026-11-01", "2027-01-02")).toBeNull();
+  });
+  it("recusa outra competência", () => {
+    expect(competenciaDoEnvio("2026-10-01", "2026-12-18")).toBeNull();
+    expect(competenciaDoEnvio("2026-12-01", "2026-12-18")).toBeNull();
+  });
+});
 
 describe("competenciaAtual", () => {
   it("é o mês anterior", () => {

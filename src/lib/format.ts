@@ -17,13 +17,17 @@ export function fmtSaldoDC(v: string | number, natureza: "D" | "C") {
   if (n === 0) return `0,00${natureza}`;
   return `${brl.format(Math.abs(n))}${n > 0 ? "D" : "C"}`;
 }
-export const fmtData = (d: string | Date) => new Date(typeof d === "string" ? d + "T00:00:00" : d).toLocaleDateString("pt-BR");
+/** "YYYY-MM-DD" (dia do calendário) ou instante (Date, mostrado no dia de São Paulo: o servidor roda em UTC). */
+export const fmtData = (d: string | Date) =>
+  typeof d === "string" ? new Date(d + "T00:00:00").toLocaleDateString("pt-BR") : d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 export const fmtCompetencia = (d: string) => `${d.slice(5, 7)}/${d.slice(0, 4)}`;
 const diaSP = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
 });
 /** Data de hoje em São Paulo, "YYYY-MM-DD" (UTC vira o dia às 21h). */
 export const hoje = () => diaSP.format(new Date());
+/** Dia ("YYYY-MM-DD") em São Paulo de um instante (Date ou ISO em UTC). */
+export const diaEmSP = (d: Date | string) => diaSP.format(new Date(d));
 const dataSchema = z.iso.date();
 const anoSchema = z.coerce.number().int().min(1900).max(2200);
 /** searchParam com data real "YYYY-MM-DD", ou undefined. */

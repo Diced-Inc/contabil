@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import {
   BadgeCheck, CircleCheck, CircleDashed, FileCheck2, FileQuestion, LoaderCircle, Mail, Paperclip, Pencil, Plus, Send, Trash2, TriangleAlert,
 } from "lucide-react";
@@ -34,6 +34,7 @@ import { partidasTitulo } from "@/lib/operacoes";
 import { acharConta, contasDaGuia, norm } from "@/lib/tributos";
 import { montarPrevia, PreviaLancamentos } from "../conciliacao/previa-lancamentos";
 import type { ObrigacaoGuia } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 export type GuiaView = {
   id: string;
@@ -152,7 +153,7 @@ function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia
   const [detectado, setDetectado] = useState<TipoGuia | null>(null);
   const [erro, setErro] = useState<string>();
   const [erros, setErros] = useState<Erros>({});
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const escolha = useRef(0); // ignora a leitura de um arquivo que já foi trocado
   // contas da obrigação: as do título (edição) ou as escolhidas valem para o tipo/código em que foram feitas; mudou o
   // tipo ou o código, volta ao mapa do tributo. O modo é explícito: conta de despesa faltando não vira "já registrada".
@@ -461,7 +462,7 @@ function Situacao({ g, hoje }: { g: GuiaView; hoje: string }) {
 
 function AcaoGuia({ empresaId, g, acao }: { empresaId: string; g: GuiaView; acao: "pagar" | "remover" }) {
   const [aberta, setAberta] = useState(false);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const nome = rotuloGuia(g);
   const confirmar = () =>
     iniciar(async () => {
@@ -552,7 +553,7 @@ function EnviarGuias({ empresaId, competencia, rascunhos, faltando, clientes, ex
   const [aberta, setAberta] = useState(false);
   const [resultado, setResultado] = useState<ResultadoEnvio | null>(null);
   const [erro, setErro] = useState<string>();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const enviar = () =>
     iniciar(async () => {
       setErro(undefined);

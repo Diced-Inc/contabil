@@ -11,7 +11,7 @@ import {
   ciclosMensais, contadores, contasBancarias, documentosRecebidos, empresas, guias, importacoes, membros, type CicloMensal, type Guia,
 } from "@/db/schema";
 import {
-  competenciaAtual, MAX_DOCUMENTO, mimeDocumento, MOTIVOS_ENCERRAMENTO, nomeCompetencia, nomeParaPath, proximoStatus, statusPelasGuias,
+  competenciaAtual, competenciaDoEnvio, MAX_DOCUMENTO, mimeDocumento, MOTIVOS_ENCERRAMENTO, nomeCompetencia, nomeParaPath, proximoStatus, statusPelasGuias,
   TransicaoInvalida, type EventoCiclo, type MotivoEncerramento,
 } from "@/lib/ciclo";
 import { lerGuiaPdf, type Guia as GuiaLida } from "@/lib/das";
@@ -37,10 +37,19 @@ const nomeDe = (user: User) => (user.user_metadata?.display_name as string | und
 const linkFechamento = (site: string, empresaId: string, competencia: string) =>
   `${site}/e/${empresaId}/fechamento?ciclo=${competencia.slice(0, 7)}`;
 
-/** E-mail para todos os contadores, registrado em notificacoes. */
+/**
+ * E-mail para todos os contadores, registrado em notificacoes. Devolve se ao menos um recebeu; nunca lança, porque
+ * quem chama já gravou o envio do cliente (o contador vê no sistema de qualquer jeito).
+ */
 async function avisarContadores(base: { empresaId: string; cicloId: string; tipo: "extrato_recebido" | "extrato_por_fora" | "das_pago" }, email: Omit<Email, "para">) {
-  const lista = await db.select({ email: contadores.email }).from(contadores);
-  await Promise.all(lista.map((c) => notificar(base, c.email, email)));
+  try {
+    const lista = await db.select({ email: contadores.email }).from(contadores);
+    const status = await Promise.all(lista.map((c) => notificar(base, c.email, email)));
+    return status.includes("enviado");
+  } catch (e) {
+    console.error(`[avisos] e-mail ${base.tipo} aos contadores:`, e);
+    return false;
+  }
 }
 
 async function nomeEmpresa(empresaId: string) {
@@ -116,7 +125,7 @@ const arquivosSchema = z
   .max(20, "Envie até 20 arquivos por vez.");
 
 /** Passo 1 do envio do cliente: valida os arquivos e devolve as URLs de upload da competência atual. */
-export async function prepararEnvio(empresaId: string, arquivos: { nome: string; tamanho: number }[]): Promise<Resultado<{ envios: Envio[] }>> {
+export async function prepararEnvio(empresaId: string, arquivos: { nome: string; tamanho: number }[]): Promise<Resultado<{ envios: Envio[]; competencia: string }>> {
   await requireMembro(empresaId);
   const r = arquivosSchema.safeParse(arquivos);
   if (!r.success) return { erro: r.error.issues[0].message };
@@ -131,24 +140,28 @@ export async function prepararEnvio(empresaId: string, arquivos: { nome: string;
   } catch (e) {
     return { erro: (e as Error).message };
   }
-  return urlsDeEnvio(
+  const u = await urlsDeEnvio(
     r.data.map((a) => ({ path: `${pasta(empresaId, competencia)}${randomUUID()}-${nomeParaPath(a.nome)}`, mime: mimeDocumento(a.nome)! })),
   );
+  return "erro" in u ? u : { ...u, competencia };
 }
 
 const registroSchema = z.object({
+  competencia: competenciaSchema,
   arquivos: z.array(z.object({ path: z.string().max(400), nome: z.string().trim().min(1).max(200) })).min(1).max(20),
   contaBancariaId: uuid.nullable(),
   observacao: z.string().trim().max(1000).transform((s) => s || null),
 });
 
 /** Passo 2: confere que os arquivos chegaram ao Storage, grava os documentos, avança o ciclo e avisa o contador. */
-export async function registrarEnvio(empresaId: string, dados: z.input<typeof registroSchema>): Promise<Resultado<{ qtd: number }>> {
+export async function registrarEnvio(empresaId: string, dados: z.input<typeof registroSchema>): Promise<Resultado<{ qtd: number; avisado: boolean }>> {
   const { user } = await requireMembro(empresaId);
   const r = registroSchema.safeParse(dados);
   if (!r.success) return { erro: "Dados do envio inválidos." };
   const { arquivos, contaBancariaId, observacao } = r.data;
-  const competencia = competenciaAtual(hoje());
+  // a do passo 1 (os arquivos já estão na pasta dela), não recalculada: o upload pode atravessar a virada do mês
+  const competencia = competenciaDoEnvio(r.data.competencia, hoje());
+  if (!competencia) return { erro: "O mês do envio mudou. Envie os arquivos de novo." };
   const prefixo = pasta(empresaId, competencia);
   // guia-/das- são as guias do contador: o cliente não registra uma delas como documento seu.
   if (arquivos.some((a) => !a.path.startsWith(prefixo) || a.path.includes("..") || /^(guia|das)-/.test(a.path.slice(prefixo.length)))) return { erro: "Arquivo fora da pasta da empresa." };
@@ -203,15 +216,15 @@ export async function registrarEnvio(empresaId: string, dados: z.input<typeof re
     observacao,
     link: `${site}/e/${empresaId}/documentos`,
   });
-  await avisarContadores({ empresaId, cicloId: m.ciclo.id, tipo: "extrato_recebido" }, email);
+  const avisado = await avisarContadores({ empresaId, cicloId: m.ciclo.id, tipo: "extrato_recebido" }, email);
   revalidar(empresaId);
-  return { ok: true, qtd: arquivos.length };
+  return { ok: true, qtd: arquivos.length, avisado };
 }
 
 const notaSchema = z.string().trim().max(500).transform((s) => s || null);
 
 /** "Já enviei por outro canal": o mês sai de aguardando extrato, guarda a nota e avisa os contadores. */
-export async function avisarExtratoPorFora(empresaId: string, nota: string): Promise<Resultado> {
+export async function avisarExtratoPorFora(empresaId: string, nota: string): Promise<Resultado<{ avisado: boolean }>> {
   const { user } = await requireMembro(empresaId);
   const r = notaSchema.safeParse(nota);
   if (!r.success) return { erro: "A nota passa de 500 caracteres." };
@@ -226,9 +239,9 @@ export async function avisarExtratoPorFora(empresaId: string, nota: string): Pro
     nota: r.data,
     link: linkFechamento(site, empresaId, competencia),
   });
-  await avisarContadores({ empresaId, cicloId: m.ciclo.id, tipo: "extrato_por_fora" }, email);
+  const avisado = await avisarContadores({ empresaId, cicloId: m.ciclo.id, tipo: "extrato_por_fora" }, email);
   revalidar(empresaId);
-  return { ok: true };
+  return { ok: true, avisado };
 }
 
 /** Download de um documento recebido (cliente da empresa ou contador). */
@@ -263,7 +276,7 @@ export async function baixarGuia(empresaId: string, guiaId: string): Promise<Res
 }
 
 /** "Já paguei" (cliente, avisa os contadores por e-mail) ou "Marcar como paga" (contador), uma guia por vez. */
-export async function marcarGuiaPaga(empresaId: string, guiaId: string): Promise<Resultado<{ todasPagas: boolean }>> {
+export async function marcarGuiaPaga(empresaId: string, guiaId: string): Promise<Resultado<{ todasPagas: boolean; avisado: boolean }>> {
   const { user, papel } = await requireMembro(empresaId);
   const g = await guiaDa(empresaId, guiaId);
   if (!g?.guia.enviadoEm) return { erro: "Guia não encontrada." };
@@ -279,6 +292,7 @@ export async function marcarGuiaPaga(empresaId: string, guiaId: string): Promise
   });
   if ("erro" in m) return m;
   const todasPagas = m.ciclo.status === "das_pago";
+  let avisado = true; // o contador que marca não precisa de e-mail
   if (papel === "cliente") {
     const [empresa, site, abertas] = await Promise.all([
       nomeEmpresa(empresaId),
@@ -297,10 +311,10 @@ export async function marcarGuiaPaga(empresaId: string, guiaId: string): Promise
       quando: paga.guia!.pagoEm!.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }),
       link: linkFechamento(site, empresaId, g.competencia),
     });
-    await avisarContadores({ empresaId, cicloId: m.ciclo.id, tipo: "das_pago" }, email);
+    avisado = await avisarContadores({ empresaId, cicloId: m.ciclo.id, tipo: "das_pago" }, email);
   }
   revalidar(empresaId);
-  return { ok: true, todasPagas };
+  return { ok: true, todasPagas, avisado };
 }
 
 // ---------- Contador ----------

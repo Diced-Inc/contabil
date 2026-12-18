@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { Calculator, CircleAlert, Lock, LockOpen, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { apurarAction, fecharMesAction, reabrirMesAction, reverterApuracaoAction } from "@/actions/fechamento";
@@ -10,6 +10,7 @@ import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
 import { fmtCompetencia } from "@/lib/format";
+import { useAcao } from "@/components/use-acao";
 
 export function MesBotao({ empresaId, competencia, fechado, motivo }: {
   empresaId: string;
@@ -18,7 +19,7 @@ export function MesBotao({ empresaId, competencia, fechado, motivo }: {
   /** Por que a ação não é permitida (null = permitida). */
   motivo: string | null;
 }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const executar = () =>
     iniciar(async () => {
       const r = await (fechado ? reabrirMesAction : fecharMesAction)(empresaId, competencia);
@@ -47,7 +48,7 @@ export function ApuracaoBotao({ empresaId, ano, apurada, motivo }: {
 }) {
   const [aberta, setAberta] = useState(false);
   const [erro, setErro] = useState<string>();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const confirmar = () =>
     iniciar(async () => {
       const r = await (apurada ? reverterApuracaoAction : apurarAction)(empresaId, ano);

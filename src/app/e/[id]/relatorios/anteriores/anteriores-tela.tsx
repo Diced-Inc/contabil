@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -13,10 +13,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { RelatorioAnterior } from "@/db/schema";
 import { fmtTamanho } from "@/lib/ciclo";
-import { fmtData } from "@/lib/format";
+import { diaEmSP, fmtData } from "@/lib/format";
 import { MAX_ANTERIOR, mimeAnterior, TIPOS_ANTERIOR, viraSaldos, type TipoAnterior } from "@/lib/relatorios-anteriores";
 import { createClient } from "@/supabase/client";
 import { quemEscriturou } from "./lista";
+import { useAcao } from "@/components/use-acao";
 
 type Doc = Omit<RelatorioAnterior, "createdAt"> & { createdAt: string };
 const selectCls =
@@ -26,7 +27,7 @@ export function AnterioresTela({ empresaId, docs, padrao }: {
   empresaId: string; docs: Doc[]; padrao: { exercicio: number; contadorAnterior: string; crc: string };
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [exercicio, setExercicio] = useState(String(padrao.exercicio));
   const [tipo, setTipo] = useState<TipoAnterior>("balanco");
@@ -155,7 +156,7 @@ export function AnterioresTela({ empresaId, docs, padrao }: {
                     <TableCell className="py-2 whitespace-normal text-muted-foreground">
                       {quemEscriturou(d) ?? "—"}
                     </TableCell>
-                    <TableCell className="py-2 text-muted-foreground">{fmtData(d.createdAt.slice(0, 10))}</TableCell>
+                    <TableCell className="py-2 text-muted-foreground">{fmtData(diaEmSP(d.createdAt))}</TableCell>
                     <TableCell className="py-1.5">
                       <div className="flex justify-end gap-1">
                         {viraSaldos(d.tipo) && (

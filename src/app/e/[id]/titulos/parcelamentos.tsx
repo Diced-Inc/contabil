@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowDownToLine, Ban, Landmark, Plus, Save } from "lucide-react";
@@ -24,6 +24,7 @@ import { montarParcelamento, parcelaSugerida, PARCELAS_CP } from "@/lib/parcelam
 import { acharConta, norm } from "@/lib/tributos";
 import { montarPrevia, PreviaLancamentos } from "../conciliacao/previa-lancamentos";
 import type { ParcelamentoLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 const reais = (s: string) => fromCents(cents(parseValorBR(s) || 0));
 const por = (contas: ContaOpcao[], prefixo: string, re: RegExp) => acharConta(contas, { prefixo, re })?.id ?? null;
@@ -120,7 +121,7 @@ function FormParcelamento({ empresaId, contas, fechados, obrigacoes, onFeito }: 
   empresaId: string; contas: ContaOpcao[]; fechados: string[]; obrigacoes: ObrigacaoAberta[]; onFeito: () => void;
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [descricao, setDescricao] = useState("");
   const [principal, setPrincipal] = useState("");
   const [multa, setMulta] = useState("");
@@ -279,7 +280,7 @@ function TransferirCurtoPrazo({ empresaId, contas, fechados }: { empresaId: stri
   const [data, setData] = useState(hoje());
   const [movs, setMovs] = useState<MovimentoCurtoPrazo[] | null>(null);
   const [erro, setErro] = useState<string>();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const carregar = (d: string) => iniciar(async () => {
     setErro(undefined);
     const r = await transferirCurtoPrazoAction(empresaId, { data: d, aplicar: false });
@@ -343,7 +344,7 @@ function TransferirCurtoPrazo({ empresaId, contas, fechados }: { empresaId: stri
 function CancelarParcelamento({ empresaId, p }: { empresaId: string; p: ParcelamentoLinha }) {
   const router = useRouter();
   const [aberta, setAberta] = useState(false);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const cancelar = () => iniciar(async () => {
     const r = await cancelarParcelamentoAction(empresaId, p.id);
     if (r.erro) return void toast.error(r.erro);

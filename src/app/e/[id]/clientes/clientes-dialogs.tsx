@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, useTransition, type ReactNode } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 import { CircleCheck, Copy, FileUp, MailPlus, Receipt, Send, TriangleAlert, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { convidarCliente, reenviarConvite, removerCliente } from "@/actions/clientes";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAcao } from "@/components/use-acao";
 
 /** Aviso de convite não enviado e, quando houver, o link para copiar. */
 function Aviso({ estado }: { estado: EstadoConvite }) {
@@ -174,7 +175,7 @@ export function ConvidarClienteDialog({ empresaId, empresa }: { empresaId: strin
 export function ReenviarConviteDialog({ empresaId, membroId, email, nome }: { empresaId: string; membroId: string; email: string; nome: string | null }) {
   const [aberta, setAberta] = useState(false);
   const [estado, setEstado] = useState<EstadoConvite>({});
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const reenviar = () => iniciar(async () => setEstado(await reenviarConvite(empresaId, membroId)));
   const enviado = estado.ok && !estado.aviso;
   return (
@@ -226,7 +227,7 @@ export function RemoverClienteDialog({ empresaId, membroId, quem, empresa, ativo
   empresaId: string; membroId: string; quem: string; empresa: string; ativo: boolean;
 }) {
   const [aberta, setAberta] = useState(false);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const remover = () =>
     iniciar(async () => {
       const r = await removerCliente(empresaId, membroId);

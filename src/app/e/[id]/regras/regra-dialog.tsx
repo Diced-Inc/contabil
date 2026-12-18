@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState, useTransition } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { CircleAlert, Pencil, Play, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { EstadoForm } from "@/actions/empresas";
@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SINAIS, TIPOS_MATCH } from "@/lib/classificacao/regras";
 import type { RegraLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 const selectCls =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -132,7 +133,7 @@ export function RegraDialog({ empresaId, contas, regra }: { empresaId: string; c
 export function ExcluirRegraDialog({ empresaId, regra }: { empresaId: string; regra: RegraLinha }) {
   const [aberta, setAberta] = useState(false);
   const [erro, setErro] = useState<string>();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const excluir = () =>
     iniciar(async () => {
       const r = await excluirRegra(empresaId, regra.id);
@@ -170,7 +171,7 @@ export function ExcluirRegraDialog({ empresaId, regra }: { empresaId: string; re
 }
 
 export function AplicarRegrasButton({ empresaId }: { empresaId: string }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const aplicar = () =>
     iniciar(async () => {
       const r = await aplicarRegrasPendentes(empresaId);

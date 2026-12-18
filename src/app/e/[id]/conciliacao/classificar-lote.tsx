@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { avisosSemTitulo } from "@/lib/sem-titulo";
 import { AvisoSemTitulo } from "./aviso-sem-titulo";
 import { montarPrevia, PreviaLancamentos } from "./previa-lancamentos";
 import type { TransacaoLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 const selectCls =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -41,7 +42,7 @@ export function ClassificarLote({ open, onClose, ...rest }: Props) {
 
 function Conteudo({ empresaId, transacoes: ts, contas, fechados, onClose, onDone }: Omit<Props, "open">) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const entrada = cents(ts[0].valor) > 0;
   const soma = fromCents(ts.reduce((s, t) => s + cents(t.valor), 0));
   const sugeridas = new Set(ts.map((t) => (t.sugestaoOrigem && t.sugestaoOrigem !== "transferencia" ? t.sugestaoContaId : null)));

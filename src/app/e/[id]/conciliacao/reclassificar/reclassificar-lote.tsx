@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CalendarX2, CircleCheck, CircleX, Eye, FileText, Info, ListRestart, Repeat2, SkipForward, TriangleAlert, Undo2 } from "lucide-react";
@@ -27,6 +27,7 @@ import { OPERACOES_LOTE, type OperacaoLote } from "@/lib/reclassificacao";
 import type { ResultadoLote } from "@/lib/reclassificacao-registro";
 import { contaDeTitulo } from "@/lib/sem-titulo";
 import { PreviaLancamentos } from "../previa-lancamentos";
+import { useAcao } from "@/components/use-acao";
 
 const selectCls =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -55,8 +56,8 @@ export function ReclassificarLote({ empresaId, contas, bancos, lotes }: {
   empresaId: string; contas: Conta[]; bancos: { id: string; nome: string }[]; lotes: Lote[];
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
-  const [calculando, calcular] = useTransition();
+  const [pendente, iniciar] = useAcao();
+  const [calculando, calcular] = useAcao();
   const [filtro, setFiltro] = useState<Filtro>(FILTRO);
   const [destino, setDestino] = useState<Destino>({ operacao: "receita_direta", contaId: null, competencia: "", confirmar: false });
   const [previa, setPrevia] = useState<{ dados: PreviaReclassificacao; alvo: AlvoInput } | null>(null);
@@ -482,7 +483,7 @@ function DesfazerDialog({ empresaId, lote, onClose, onFeito }: {
   empresaId: string; lote: Lote | null; onClose: () => void; onFeito: (r: ResultadoLote) => void;
 }) {
   const [motivo, setMotivo] = useState("");
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const enviar = () => iniciar(async () => {
     if (!lote) return;
     const r = await desfazerLoteAction(empresaId, lote.loteId, motivo);

@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Clock, Copy, Inbox, MailCheck, MailPlus, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { CatchAll, Destino, Endereco } from "@/lib/email-routing";
+import { useAcao } from "@/components/use-acao";
 
 type Pendente = { local: string; destino: string; nome: string | null };
 
@@ -219,7 +220,7 @@ export function NovoEnderecoDialog({ dominio, destinos }: { dominio: string; des
 
 function RemoverDialog({ endereco }: { endereco: Endereco }) {
   const [aberta, setAberta] = useState(false);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const confirmar = () =>
     iniciar(async () => {
       const r = await remover(endereco.id);
@@ -253,7 +254,7 @@ function RemoverDialog({ endereco }: { endereco: Endereco }) {
 
 function Ativo({ endereco }: { endereco: Endereco }) {
   const [ativo, setAtivo] = useState(endereco.ativo);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const mudar = (v: boolean) =>
     iniciar(async () => {
       setAtivo(v);
@@ -300,7 +301,7 @@ function textoCatchAll(c: CatchAll) {
 }
 
 function CancelarPendente({ local, endereco }: { local: string; endereco: string }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   return (
     <Button
       variant="ghost"
@@ -397,7 +398,7 @@ export function EnderecosCard({ dominio, lista, pendentes, destinos, confirmados
 
 function JaConfirmei() {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   return (
     <Button variant="outline" size="sm" disabled={pendente} onClick={() => iniciar(() => router.refresh())}>
       <RefreshCw className={cn(pendente && "animate-spin")} />

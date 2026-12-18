@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -20,6 +20,7 @@ import { decodificar } from "@/lib/csv";
 import { compararCodigo } from "@/lib/relatorios/hierarquia";
 import { cents, fmtCompetencia, fmtData, fmtSaldoDC, fmtValor, fromCents, parseValorBR, primeiroDiaDoMes, valorParaInput } from "@/lib/format";
 import { TIPOS_ANTERIOR, type TipoAnterior } from "@/lib/relatorios-anteriores";
+import { useAcao } from "@/components/use-acao";
 
 const alertaCls = "border-warning/25 bg-warning-soft text-warning *:data-[slot=alert-description]:text-warning/90";
 const selectCls =
@@ -47,7 +48,7 @@ export function SaldosIniciais({ empresaId, contas: contasIniciais, atual, inici
   const router = useRouter();
   const [anteriorId, setAnteriorId] = useState(anteriorInicial ?? anteriores[0]?.id ?? "");
   const [lendo, setLendo] = useState(false);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [contas, setContas] = useState(contasIniciais);
   const [data, setData] = useState(inicial.data);
   const [valores, setValores] = useState<Valores>(() =>
@@ -375,7 +376,7 @@ function LinhaPendente({ p, empresaId, grupos, analiticas, mesmoGrupo, onSomar, 
   const sugerido = [...grupos].sort((a, b) => b.codigo.length - a.codigo.length).find((g) => p.codigo.startsWith(`${g.codigo}.`));
   const [paiId, setPaiId] = useState(sugerido?.id ?? "");
   const [natureza, setNatureza] = useState<"D" | "C">(p.natureza ?? (p.codigo.startsWith("1") ? "D" : "C"));
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const criavel = p.motivo === "Sem conta no plano";
   const criar = () =>
     iniciar(async () => {

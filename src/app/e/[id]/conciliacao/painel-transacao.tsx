@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, Ban, Check, FilePlus2, HandCoins, Info, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -33,6 +33,7 @@ import { avisosSemTitulo } from "@/lib/sem-titulo";
 import { AvisoSemTitulo } from "./aviso-sem-titulo";
 import { montarPrevia, PreviaLancamentos } from "./previa-lancamentos";
 import type { ConciliadaLinha, TituloAberto, TransacaoLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 const selectCls =
   "h-9 w-full cursor-pointer rounded-md border border-input bg-card px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -78,7 +79,7 @@ export function PainelReclassificar({ empresaId, transacao: c, contas, fechados,
 
 function useExecutar(onClose: () => void) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const executar = (acao: () => Promise<EstadoForm & { aviso?: string }>, sucesso: string) =>
     iniciar(async () => {
       const r = await acao();
@@ -447,7 +448,7 @@ function AvisoImposto({ saldo, pago }: { saldo: string; pago: number }) {
 }
 
 function CriarAIdentificar({ empresaId, entrada, onCriada }: { empresaId: string; entrada: boolean; onCriada: (c: ContaOpcao) => void }) {
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const lado = entrada ? "entrada" : "saida";
   return (
     <div className="grid gap-2 rounded-lg border border-dashed p-3 text-sm">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, Eraser, Landmark, Plus } from "lucide-react";
@@ -18,6 +18,7 @@ import { NOME_OUTRA_CONTA } from "@/lib/classificacao/transferencias";
 import { cents, fmtData, fmtSaldoDC, fmtValor, fromCents } from "@/lib/format";
 import { PreviaLancamentos } from "./previa-lancamentos";
 import type { SemParLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 type Par = Pick<SemParLinha, "id" | "data" | "contaBancariaNome" | "valor" | "memo">;
 type Transitoria = { id: string; codigo: string; nome: string; saldo: string };
@@ -27,7 +28,7 @@ export function TransferenciasSemPar({ empresaId, transitoria, ate, semPar, cont
   empresaId: string; transitoria: Transitoria; ate: string; semPar: (SemParLinha & { par: Par | null })[]; contas: ContaOpcao[];
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [zerar, setZerar] = useState(false);
   const saldo = cents(transitoria.saldo);
   const parear = (transacaoId: string, parId: string) =>
@@ -113,7 +114,7 @@ function ZerarDialog({ empresaId, transitoria, ate, contas: iniciais, onClose }:
   empresaId: string; transitoria: Transitoria; ate: string; contas: ContaOpcao[]; onClose: () => void;
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [contas, setContas] = useState(iniciais.filter((c) => c.id !== transitoria.id));
   const [contaId, setContaId] = useState<string | null>(contas.find((c) => c.nome === NOME_OUTRA_CONTA)?.id ?? null);
   const [data, setData] = useState(ate);

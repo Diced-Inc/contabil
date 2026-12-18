@@ -24,7 +24,7 @@ import { GuiasDoMes } from "./guias-mes";
 import { obrigacoesDasGuias, painelFechamento } from "./queries";
 
 const MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
-const dataHora = (d: Date) => d.toLocaleDateString("pt-BR");
+const dataHora = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 const DESCRICAO =
   "Mês fechado não aceita lançamentos novos, edições nem estornos. Feche os meses em ordem; a apuração exige os 12 meses do exercício fechados.";
 

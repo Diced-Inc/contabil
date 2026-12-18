@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -15,6 +15,7 @@ import { montarPrevia, PreviaLancamentos } from "../conciliacao/previa-lancament
 import { partidasAbertura, type SaldoConta } from "@/lib/abertura";
 import { capitalConfere, partidasCapital, saldosComAcerto, type CapitalInformado, type SaldoCapital } from "@/lib/capital";
 import { fmtData, fmtValor, fromCents, primeiroDiaDoMes } from "@/lib/format";
+import { useAcao } from "@/components/use-acao";
 
 const reais = (c: number) => `R$ ${fmtValor(fromCents(Math.abs(c)))}`;
 
@@ -81,7 +82,7 @@ function LancarDialog({ empresaId, informado, saldo, contasCapital, caminho, abe
   contas: ContaOpcao[]; opcoes: ContaOpcao[]; sugerida: string | null; fechados: string[]; onClose: () => void;
 }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [contraId, setContraId] = useState<string | null>(sugerida);
   const [erro, setErro] = useState<string>();
   const [aviso, setAviso] = useState<string | null>(null);

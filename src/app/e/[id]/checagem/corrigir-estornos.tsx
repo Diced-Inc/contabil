@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Wrench } from "lucide-react";
 import { toast } from "sonner";
@@ -13,13 +13,14 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import type { CorrecaoEstorno } from "@/lib/checagem";
 import { cents, fmtCompetencia, fmtData, fmtValor, fromCents } from "@/lib/format";
+import { useAcao } from "@/components/use-acao";
 
 /** Prévia (o que cada par vira) e o efeito por competência; corrige os pares sem bloqueio, cada um na sua transação. */
 export function CorrigirEstornos({ empresaId, correcoes }: { empresaId: string; correcoes: CorrecaoEstorno[] }) {
   const router = useRouter();
   const [aberto, setAberto] = useState(false);
   const [motivo, setMotivo] = useState("");
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const [marcados, setMarcados] = useState(() => new Set(correcoes.filter((c) => !c.bloqueio).map((c) => c.estornoId)));
   const ok = correcoes.filter((c) => !c.bloqueio && marcados.has(c.estornoId));
   const marcar = (id: string, v: boolean) => setMarcados((s) => { const n = new Set(s); if (v) n.add(id); else n.delete(id); return n; });

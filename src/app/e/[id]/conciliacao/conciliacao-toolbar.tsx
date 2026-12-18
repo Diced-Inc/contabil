@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Ban, CheckCheck, CircleStop, ListChecks, MoreHorizontal, PencilLine, Repeat2, RotateCcw, Sparkles, Undo2 } from "lucide-react";
@@ -24,6 +24,7 @@ import { AvisoSemTitulo } from "./aviso-sem-titulo";
 import { ClassificarLote } from "./classificar-lote";
 import { PainelReclassificar, PainelTransacao, type ContextoPainel } from "./painel-transacao";
 import type { ConciliadaLinha, TransacaoLinha } from "./queries";
+import { useAcao } from "@/components/use-acao";
 
 const aprovavel = (t: TransacaoLinha) =>
   ((t.sugestaoOrigem === "regra" || t.sugestaoOrigem === "ia") && !!t.sugestaoContaId) ||
@@ -75,7 +76,7 @@ export function ConciliacaoLista({ empresaId, transacoes, todas, ctx, vazio }: {
   const router = useRouter();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [aberta, setAberta] = useState<TransacaoLinha | null>(null);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   // Progresso do "Sugerir com IA" (null = parado); o laço roda fora da transição para mostrar o andamento.
   const [ia, setIa] = useState<{ feitas: number; total: number; parando: boolean } | null>(null);
   const parar = useRef(false);
@@ -341,7 +342,7 @@ export function ConciliacaoLista({ empresaId, transacoes, todas, ctx, vazio }: {
 
 export function Ignoradas({ empresaId, transacoes, vazio }: { empresaId: string; transacoes: TransacaoLinha[]; vazio: ReactNode }) {
   const router = useRouter();
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const reativar = (id: string) =>
     iniciar(async () => {
       const r = await reativarTransacao(empresaId, id);
@@ -414,7 +415,7 @@ export function Conciliadas({ empresaId, transacoes, contas, fechados, vazio }: 
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [aberta, setAberta] = useState<ConciliadaLinha | null>(null);
   const [confirmar, setConfirmar] = useState<string[] | null>(null);
-  const [pendente, iniciar] = useTransition();
+  const [pendente, iniciar] = useAcao();
   const selecionadas = transacoes.filter((t) => sel.has(t.transacaoId)).map((t) => t.transacaoId);
 
   const alternar = (id: string, marcado: boolean) =>

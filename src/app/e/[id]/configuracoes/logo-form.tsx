@@ -1,15 +1,16 @@
 "use client";
 
-import { useRef, useTransition } from "react";
+import { useRef } from "react";
 import { ImageUp, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { atualizarLogo, removerLogo, type EstadoForm } from "@/actions/empresas";
 import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
+import { useAcao } from "@/components/use-acao";
 
 export function LogoForm({ empresaId, razaoSocial, logoUrl }: { empresaId: string; razaoSocial: string; logoUrl: string | null }) {
   const arquivo = useRef<HTMLInputElement>(null);
-  const [enviando, iniciar] = useTransition();
+  const [enviando, iniciar] = useAcao();
 
   const rodar = (acao: () => Promise<EstadoForm>, sucesso: string) =>
     iniciar(async () => {

@@ -1,6 +1,7 @@
 /** Regras puras dos avisos automáticos por e-mail (o cron diário pergunta "o que mandar hoje?"). */
 import { competenciaAtual, nomeCompetencia, type StatusCiclo } from "./ciclo";
 import type { TipoNotificacao } from "@/db/schema";
+import { diaEmSP } from "./format";
 
 export type TipoAviso = "pedido_extrato" | "lembrete_extrato" | "lembrete_das";
 export type ConfigAvisos = {
@@ -26,9 +27,6 @@ export const LEMBRETE_EXTRATO = { min: 1, max: 27 };
 export const ANTES_DAS = { min: 0, max: 15 };
 export const APOS_ENVIO_DAS = { min: 1, max: 15 };
 
-const fmtDiaSP = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
-/** Dia ("YYYY-MM-DD") em São Paulo de um instante. */
-const diaEmSP = (d: Date | string) => fmtDiaSP.format(new Date(d));
 
 const ultimoDiaDoMes = (d: string) => new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
 export const diasEntre = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 86_400_000);

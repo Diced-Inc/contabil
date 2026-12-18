@@ -115,6 +115,16 @@ export function competenciaAtual(hoje: string) {
   return mes === 1 ? `${ano - 1}-12-01` : `${ano}-${String(mes - 1).padStart(2, "0")}-01`;
 }
 
+/**
+ * Competência do passo 2 do envio (registrarEnvio): a do passo 1 (prepararEnvio, onde os arquivos já foram para a
+ * pasta dela), aceita se ainda é a atual ou se o envio só atravessou a meia-noite da virada do mês. Senão, null.
+ */
+export function competenciaDoEnvio(doPasso1: string, hoje: string) {
+  const atual = competenciaAtual(hoje);
+  if (doPasso1 === atual) return atual;
+  return hoje.endsWith("-01") && doPasso1 === somarMeses(atual, -1) ? doPasso1 : null;
+}
+
 /** Desloca a competência "YYYY-MM-01" em n meses. */
 export function somarMeses(competencia: string, n: number) {
   const t = Number(competencia.slice(0, 4)) * 12 + Number(competencia.slice(5, 7)) - 1 + n;
