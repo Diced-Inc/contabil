@@ -41,6 +41,24 @@ export function tipoDetectado(lido: { tipo: "DAS" | "DARF" | null; previdenciari
   return null;
 }
 
+type Trocavel = { valor: string; vencimento: string; versoes: { valor: string }[] };
+const centavos = (v: string) => Math.round(Number(v) * 100);
+
+/** Imposto original e o acréscimo (multa e juros) de uma guia trocada pela atualizada. O acréscimo não entra na obrigação: vira juros na baixa. */
+export function acrescimoGuia(g: Pick<Trocavel, "valor" | "versoes">) {
+  const principal = g.versoes[0]?.valor ?? g.valor;
+  return { principal, acrescimo: ((centavos(g.valor) - centavos(principal)) / 100).toFixed(2) };
+}
+
+/** Por que a guia atualizada não serve no lugar da atual, ou null quando pode trocar. */
+export function motivoNaoTrocar(g: Trocavel, nova: { valor: string; vencimento: string }) {
+  if (centavos(nova.valor) < centavos(acrescimoGuia(g).principal))
+    return "O valor novo é menor que o imposto original. Se o imposto foi recalculado, clique em Reabrir, remova a guia e anexe a nova.";
+  if (centavos(nova.valor) === centavos(g.valor) && nova.vencimento === g.vencimento)
+    return "Esta guia tem o mesmo valor e vencimento da atual. Confira se escolheu o PDF atualizado.";
+  return null;
+}
+
 export type SituacaoGuia = { tipo: "paga" } | { tipo: "vencida"; dias: number } | { tipo: "aberta"; dias: number };
 
 const dias = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 86_400_000);

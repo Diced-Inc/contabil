@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  arquivoGuia, emAberto, guiasEsperadas, guiasFaltando, listaTipos, nomeTipoGuia, resumoGuias, rotuloGuia, situacaoGuia, textoSituacao,
+  acrescimoGuia, arquivoGuia, emAberto, guiasEsperadas, guiasFaltando, listaTipos, motivoNaoTrocar, nomeTipoGuia, resumoGuias, rotuloGuia, situacaoGuia, textoSituacao,
   tipoDetectado, TIPOS_GUIA,
 } from "./guias";
 
@@ -53,5 +53,20 @@ describe("situação e resumo", () => {
     const gs = [g("0.10", "2026-11-20"), g("0.20", "2026-11-10"), g("100.05", "2026-11-23", "2026-11-12")];
     expect(resumoGuias(gs, "2026-11-13")).toEqual({ qtd: 3, abertas: 1, vencidas: 1, pagas: 1, total: 100.35, emAberto: 0.3 });
     expect(emAberto(gs).map((x) => x.vencimento)).toEqual(["2026-11-10", "2026-11-20"]);
+  });
+});
+
+describe("guia vencida trocada pela atualizada", () => {
+  const g = { valor: "2818.87", vencimento: "2026-12-21", versoes: [] as { valor: string }[] };
+  it("separa o imposto original da multa e juros, também na segunda troca", () => {
+    expect(acrescimoGuia(g)).toEqual({ principal: "2818.87", acrescimo: "0.00" });
+    expect(acrescimoGuia({ valor: "2902.10", versoes: [{ valor: "2818.87" }] })).toEqual({ principal: "2818.87", acrescimo: "83.23" });
+    expect(acrescimoGuia({ valor: "2950.00", versoes: [{ valor: "2818.87" }, { valor: "2902.10" }] }).acrescimo).toBe("131.13");
+  });
+  it("recusa valor menor que o imposto e o mesmo PDF; aceita a atualizada", () => {
+    expect(motivoNaoTrocar(g, { valor: "2900.00", vencimento: "2026-12-30" })).toBeNull();
+    expect(motivoNaoTrocar(g, { valor: "2818.87", vencimento: "2026-12-21" })).toMatch(/mesmo valor/);
+    expect(motivoNaoTrocar(g, { valor: "2000.00", vencimento: "2026-12-30" })).toMatch(/menor/);
+    expect(motivoNaoTrocar({ ...g, valor: "2900.00", versoes: [{ valor: "2818.87" }] }, { valor: "2850.00", vencimento: "2027-01-10" })).toBeNull();
   });
 });

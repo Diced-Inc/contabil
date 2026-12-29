@@ -26,7 +26,7 @@ import { SINAIS, TIPOS_MATCH, type Sinal, type TipoMatch } from "@/lib/classific
 import {
   competenciaSeparada, contaPadrao, contraparteDoMemo, contasDaOperacao, contasDiferencaPadrao, dataReconhecimento, distribuirBaixa, explicacao,
   historicoBaixa, historicoTitulo, lancamentosDireta, NOMES_A_IDENTIFICAR, OPERACOES, operacaoDaConta, operacoesPara,
-  MEMO_IMPOSTO, PAI_A_IDENTIFICAR, partidasBaixas, partidasClassificacao, partidasTitulo, rankearTitulos, type LancPrevia, type Operacao,
+  esperadoNoBanco, MEMO_IMPOSTO, PAI_A_IDENTIFICAR, partidasBaixas, partidasClassificacao, partidasTitulo, rankearTitulos, type LancPrevia, type Operacao,
   type TipoTitulo,
 } from "@/lib/operacoes";
 import { avisosSemTitulo } from "@/lib/sem-titulo";
@@ -147,7 +147,7 @@ const GRUPOS = ["Resultado", "Títulos", "Movimentos", "Outros"] as const;
 function operacaoInicial(t: TransacaoLinha, ctx: ContextoPainel, entrada: boolean): Operacao {
   if (t.sugestaoOrigem === "transferencia") return "transferencia";
   const v = Math.abs(cents(t.valor));
-  const exato = ctx.titulos.find((x) => x.tipo === (entrada ? "receber" : "pagar") && cents(x.saldo) === v);
+  const exato = ctx.titulos.find((x) => x.tipo === (entrada ? "receber" : "pagar") && esperadoNoBanco(x) === v);
   if (exato) return exato.imposto ? "baixa_imposto" : entrada ? "baixa_receber" : "baixa_pagar";
   // memo de guia (DAS, DARF...) só decide sem sugestão de regra/IA: "das" também é palavra comum ("CASA DAS TINTAS")
   if (!entrada && !t.sugestaoOrigem && MEMO_IMPOSTO.test(t.memo) && ctx.titulos.some((x) => x.imposto)) return "baixa_imposto";
@@ -482,7 +482,7 @@ function BaixaTitulos({ t, tipo, titulos, contas, todasContas, fechados, papelId
   const total = Math.abs(cents(t.valor));
   const ranking = rankearTitulos(titulos, { valor: t.valor, data: t.data, memo: t.memo });
   const [sel, setSel] = useState<Sel[]>(() =>
-    ranking[0]?.exato ? [{ id: ranking[0].id, valor: valorParaInput(ranking[0].saldo), juros: "", desconto: "" }] : []);
+    ranking[0]?.exato ? [{ id: ranking[0].id, valor: valorParaInput(ranking[0].saldo), juros: cents(ranking[0].acrescimo) > 0 ? valorParaInput(ranking[0].acrescimo) : "", desconto: "" }] : []);
   // sugestão direto em Fornecedores (boleto/PIX a PF) sem título parecido: abre em "Sem título"
   const relevante = ranking.some((r) => r.exato || r.nomeParecido);
   const [modo, setModo] = useState<"titulos" | "reconhecer" | "direto">(

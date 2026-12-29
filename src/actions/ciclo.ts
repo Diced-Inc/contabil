@@ -17,8 +17,8 @@ import {
 import { lerGuiaPdf, type Guia as GuiaLida } from "@/lib/das";
 import { emailExtratoPorFora, emailExtratoRecebido, emailGuiaPaga, emailGuiasDisponiveis, type Email } from "@/lib/email";
 import { fmtCnpj, hoje, parseValorBR } from "@/lib/format";
-import { arquivoGuia, rotuloGuia, tipoDetectado, TIPOS_GUIA, type TipoGuia } from "@/lib/guias";
-import { atualizarTituloDaGuia, cancelarTituloDaGuia, criarTituloDaGuia } from "@/lib/guia-titulo";
+import { arquivoGuia, motivoNaoTrocar, rotuloGuia, tipoDetectado, TIPOS_GUIA, type TipoGuia } from "@/lib/guias";
+import { atualizarTituloDaGuia, cancelarTituloDaGuia, criarTituloDaGuia, vencimentoTituloDaGuia } from "@/lib/guia-titulo";
 import { requireMembro, requireUser } from "@/supabase/server";
 import type { User } from "@supabase/supabase-js";
 
@@ -496,13 +496,77 @@ export async function salvarGuia(
         .where(and(eq(guias.id, alvo.guiaId), eq(guias.cicloId, c.id), isNull(guias.pagoEm)))
         .returning();
       if (!g) throw new TransicaoInvalida("Guia não encontrada ou já paga.");
-      Object.assign(titulo, await obrigacao(() => atualizarTituloDaGuia(tx, { ...p, guia: g })));
+      // guia atualizada: a obrigação é o imposto original; multa e juros entram só na baixa
+      if (g.versoes.length) await obrigacao(() => vencimentoTituloDaGuia(tx, g));
+      else Object.assign(titulo, await obrigacao(() => atualizarTituloDaGuia(tx, { ...p, guia: g })));
     }
     return {};
   });
   if ("erro" in m) return m;
   revalidar(empresaId);
   return { ok: true, aviso: titulo.aviso };
+}
+
+const trocaSchema = guiaSchema.pick({ valor: true, vencimento: true });
+
+/**
+ * Guia já enviada que venceu: troca o PDF pelo atualizado (valor com multa e juros, vencimento novo) e avisa o cliente.
+ * O PDF anterior fica guardado em `versoes`. A obrigação continua no valor original, inclusive com o mês fechado.
+ */
+export async function trocarGuia(
+  empresaId: string, competencia: string, guiaId: string, path: string, dados: z.input<typeof trocaSchema>,
+): Promise<Resultado<ResultadoEnvio["emails"]>> {
+  await requireUser();
+  if (!uuid.safeParse(empresaId).success || !uuid.safeParse(guiaId).success || !competenciaSchema.safeParse(competencia).success) return { erro: "Guia não encontrada." };
+  const r = trocaSchema.safeParse(dados);
+  if (!r.success) return { erro: r.error.issues[0].message };
+  const erro = await conferirPdf(empresaId, competencia, path);
+  if (erro) return { erro };
+  const troca: { guia?: Guia } = {};
+  const m = await mudarCiclo(empresaId, competencia, "editar_guia", async (c, tx) => {
+    const [g] = await tx.select().from(guias)
+      .where(and(eq(guias.id, guiaId), eq(guias.cicloId, c.id), isNotNull(guias.enviadoEm), isNull(guias.pagoEm)));
+    if (!g) throw new TransicaoInvalida("Guia não encontrada, já paga ou ainda não enviada.");
+    const motivo = motivoNaoTrocar(g, r.data);
+    if (motivo) throw new TransicaoInvalida(motivo);
+    const agora = new Date();
+    [troca.guia] = await tx.update(guias).set({
+      ...r.data, path, enviadoEm: agora, // recomeça a contagem dos lembretes
+      versoes: [...g.versoes, { path: g.path, valor: g.valor, vencimento: g.vencimento, trocadaEm: agora.toISOString() }],
+    }).where(eq(guias.id, g.id)).returning();
+    await obrigacao(() => vencimentoTituloDaGuia(tx, troca.guia!));
+    return {};
+  });
+  if ("erro" in m) return m;
+  const emails = await avisarGuias(empresaId, m.ciclo.id, competencia, [troca.guia!], "atualizada");
+  revalidar(empresaId);
+  return { ok: true, ...emails };
+}
+
+/** E-mail das guias para os clientes ativos da empresa. */
+async function avisarGuias(empresaId: string, cicloId: string, competencia: string, gs: Guia[], modo: "mes" | "extra" | "atualizada"): Promise<ResultadoEnvio["emails"]> {
+  if (!gs.length) return { enviados: 0, total: 0, naoConfigurado: false };
+  const [empresa, site, clientes] = await Promise.all([
+    nomeEmpresa(empresaId),
+    siteUrl(),
+    db
+      .select({ email: membros.email })
+      .from(membros)
+      .where(and(eq(membros.empresaId, empresaId), isNotNull(membros.userId), isNotNull(membros.aceitoEm))),
+  ]);
+  const status = await Promise.all(clientes.map((c) => notificar(
+    { empresaId, cicloId, tipo: "guias_disponiveis" },
+    c.email,
+    emailGuiasDisponiveis({
+      empresa,
+      competencia: nomeCompetencia(competencia),
+      guias: gs.map((g) => ({ nome: rotuloGuia(g), valor: g.valor, vencimento: g.vencimento })),
+      extra: modo === "extra",
+      atualizada: modo === "atualizada",
+      link: `${site}/portal/${empresaId}`,
+    }),
+  )));
+  return { enviados: status.filter((s) => s === "enviado").length, total: status.length, naoConfigurado: status.includes("nao_configurado") };
 }
 
 /** Remove uma guia que ainda não foi enviada ao cliente (registro e PDF) e cancela a obrigação dela (estorno). */
@@ -522,7 +586,7 @@ export async function removerGuia(empresaId: string, guiaId: string): Promise<Re
     return {};
   });
   if ("erro" in m) return m;
-  await (await bucketDocumentos()).remove([g.guia.path]);
+  await (await bucketDocumentos()).remove([g.guia.path, ...g.guia.versoes.map((v) => v.path)]);
   revalidar(empresaId);
   return { ok: true };
 }
@@ -555,37 +619,9 @@ export async function enviarGuias(empresaId: string, competencia: string): Promi
   if ("erro" in m) return m;
 
   const enviadas = envio.guias.sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const [empresa, site, clientes] = await Promise.all([
-    nomeEmpresa(empresaId),
-    siteUrl(),
-    db
-      .select({ email: membros.email })
-      .from(membros)
-      .where(and(eq(membros.empresaId, empresaId), isNotNull(membros.userId), isNotNull(membros.aceitoEm))),
-  ]);
-  const status = enviadas.length
-    ? await Promise.all(
-        clientes.map((c) =>
-          notificar(
-            { empresaId, cicloId: m.ciclo.id, tipo: "guias_disponiveis" },
-            c.email,
-            emailGuiasDisponiveis({
-              empresa,
-              competencia: nomeCompetencia(competencia),
-              guias: enviadas.map((g) => ({ nome: rotuloGuia(g), valor: g.valor, vencimento: g.vencimento })),
-              extra: envio.extra,
-              link: `${site}/portal/${empresaId}`,
-            }),
-          ),
-        ),
-      )
-    : [];
+  const emails = await avisarGuias(empresaId, m.ciclo.id, competencia, enviadas, envio.extra ? "extra" : "mes");
   revalidar(empresaId);
-  return {
-    ok: true,
-    qtd: enviadas.length,
-    emails: { enviados: status.filter((s) => s === "enviado").length, total: status.length, naoConfigurado: status.includes("nao_configurado") },
-  };
+  return { ok: true, qtd: enviadas.length, emails };
 }
 
 const encerramentoSchema = z.object({

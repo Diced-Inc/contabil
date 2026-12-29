@@ -60,6 +60,8 @@ export async function listarTitulosAbertos(empresaId: string) {
       status: titulos.status, origem: titulos.origem, contaId: titulos.contaId, contaPapel: contaDoTitulo.papel,
       // SQL cru: em select de tabela única o drizzle não qualifica a coluna (casaria b.id)
       saldo: sql<string>`("titulos"."valor" - coalesce((select sum(b.valor) from baixas b where b.titulo_id = "titulos"."id"), 0))::text`,
+      // multa e juros da guia trocada pela atualizada: o banco paga saldo + acréscimo
+      acrescimo: sql<string>`coalesce((select g.valor - (g.versoes->0->>'valor')::numeric from guias g where g.id = "titulos"."guia_id" and jsonb_array_length(g.versoes) > 0), 0)::text`,
     })
     .from(titulos)
     .leftJoin(contaDoTitulo, eq(contaDoTitulo.id, titulos.contaId))

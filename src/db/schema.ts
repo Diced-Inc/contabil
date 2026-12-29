@@ -375,6 +375,7 @@ export const ciclosMensais = pgTable("ciclos_mensais", {
 }, (t) => [unique().on(t.empresaId, t.competencia)]);
 
 /** Guias de imposto do mês (DAS, DARF...). enviado_em null = rascunho do contador; o cliente ainda não vê. */
+export type VersaoGuia = { path: string; valor: string; vencimento: string; trocadaEm: string };
 export const guias = pgTable("guias", {
   id: id(),
   cicloId: uuid("ciclo_id").notNull().references(() => ciclosMensais.id, { onDelete: "cascade" }),
@@ -385,6 +386,8 @@ export const guias = pgTable("guias", {
   vencimento: date("vencimento").notNull(),
   path: text("path").notNull().unique(),
   codigoReceita: text("codigo_receita"),
+  /** Versões trocadas por uma guia atualizada (vencida, com multa e juros), da original em diante. Vazio = nunca trocada. */
+  versoes: jsonb("versoes").$type<VersaoGuia[]>().notNull().default([]),
   enviadoEm: timestamp("enviado_em", { withTimezone: true }),
   pagoEm: timestamp("pago_em", { withTimezone: true }),
   pagoPor: uuid("pago_por"),

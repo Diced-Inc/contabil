@@ -204,6 +204,13 @@
       "when": 1797618499697,
       "tag": "0028_cron_execucoes",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798508401046,
+      "tag": "0029_guia_versoes",
+      "breakpoints": true
     }
   ]
 }

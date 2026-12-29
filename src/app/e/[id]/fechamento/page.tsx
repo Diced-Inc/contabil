@@ -211,7 +211,7 @@ async function CicloBloco({ empresaId, competencia, ano }: { empresaId: string; 
         status={status}
         esperadas={guiasEsperadas({ regime: empresa.regimeTributario, temProLabore: empresa.temProLabore })}
         guias={guias.map((g) => ({
-          id: g.id, tipo: g.tipo, descricao: g.descricao, valor: g.valor, vencimento: g.vencimento, codigoReceita: g.codigoReceita,
+          id: g.id, tipo: g.tipo, descricao: g.descricao, valor: g.valor, vencimento: g.vencimento, codigoReceita: g.codigoReceita, versoes: g.versoes,
           enviadoEm: g.enviadoEm, pagoEm: g.pagoEm, obrigacao: obrigacoes.get(g.id) ?? null,
         }))}
         contas={contas}

@@ -2,12 +2,12 @@
 
 import { useRef, useState } from "react";
 import {
-  BadgeCheck, CircleCheck, CircleDashed, FileCheck2, FileQuestion, LoaderCircle, Mail, Paperclip, Pencil, Plus, Send, Trash2, TriangleAlert,
+  BadgeCheck, CircleCheck, CircleDashed, FileCheck2, FileQuestion, LoaderCircle, Mail, Paperclip, Pencil, Plus, RefreshCw, Send, Trash2, TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
 import {
-  descartarGuiaEnviada, enviarGuias, lerGuiaEnviada, marcarGuiaPaga, prepararGuia, removerGuia, salvarGuia, type ResultadoEnvio,
+  descartarGuiaEnviada, enviarGuias, lerGuiaEnviada, marcarGuiaPaga, prepararGuia, removerGuia, salvarGuia, trocarGuia, type ResultadoEnvio,
 } from "@/actions/ciclo";
 import { Erro } from "@/app/login/senha-forms";
 import { Baixar } from "@/components/baixar";
@@ -25,7 +25,7 @@ import { nomeCompetencia, tituloCompetencia } from "@/lib/ciclo";
 import type { Guia as GuiaLida } from "@/lib/das";
 import { fmtData, fmtValor, parseValorBR } from "@/lib/format";
 import {
-  guiasFaltando, listaTipos, nomeTipoGuia, resumoGuias, rotuloGuia, situacaoGuia, textoSituacao, TIPOS_GUIA, type TipoGuia,
+  acrescimoGuia, guiasFaltando, listaTipos, nomeTipoGuia, resumoGuias, rotuloGuia, situacaoGuia, textoSituacao, TIPOS_GUIA, type TipoGuia,
 } from "@/lib/guias";
 import { createClient } from "@/supabase/client";
 import { ContaSelect, type ContaOpcao } from "@/components/conta-select";
@@ -43,6 +43,8 @@ export type GuiaView = {
   valor: string;
   vencimento: string;
   codigoReceita: string | null;
+  /** Versões anteriores, quando a guia vencida foi trocada pela atualizada. */
+  versoes: { valor: string; vencimento: string }[];
   enviadoEm: Date | null;
   pagoEm: Date | null;
   /** Título (obrigação) da guia, se já registrado. */
@@ -135,9 +137,11 @@ type Erros = Partial<Record<"guia" | "valor" | "vencimento", string>>;
  * Formulário de uma guia. Anexar (`slot` = tipo esperado, ou null para "Outra guia"): o PDF vai ao Storage ao ser escolhido
  * e o servidor lê valor, vencimento, tipo e código. Editar (`guia`): só os campos.
  */
-function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia, vencimentoSugerido, onPath, onSalvo }: Base & {
+function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia, trocar, vencimentoSugerido, onPath, onSalvo }: Base & {
   slot: TipoGuia | null;
   guia?: GuiaView;
+  /** Troca o PDF de uma guia já enviada pela atualizada: só arquivo, valor e vencimento. */
+  trocar?: boolean;
   vencimentoSugerido: string;
   /** Path do PDF já enviado e ainda não salvo (o diálogo descarta se fechar sem salvar). */
   onPath: (p: string | null) => void;
@@ -145,8 +149,8 @@ function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia
 }) {
   const [tipo, setTipo] = useState<TipoGuia>(guia?.tipo ?? slot ?? "outra");
   const [descricao, setDescricao] = useState(guia?.descricao ?? "");
-  const [valor, setValor] = useState(guia ? fmtValor(guia.valor) : "");
-  const [vencimento, setVencimento] = useState(guia?.vencimento ?? vencimentoSugerido);
+  const [valor, setValor] = useState(guia && !trocar ? fmtValor(guia.valor) : "");
+  const [vencimento, setVencimento] = useState(trocar ? "" : guia?.vencimento ?? vencimentoSugerido);
   const [codigo, setCodigo] = useState(guia?.codigoReceita ?? "");
   const [path, setPath] = useState<string | null>(null);
   const [leitura, setLeitura] = useState<Leitura | null>(null);
@@ -214,12 +218,19 @@ function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia
     iniciar(async () => {
       setErro(undefined);
       const e: Erros = {};
-      if (!guia && !path) e.guia = erros.guia ?? (leitura?.estado === "falhou" ? "Escolha o PDF de novo." : "Escolha o PDF da guia.");
+      if ((!guia || trocar) && !path) e.guia = erros.guia ?? (leitura?.estado === "falhou" ? "Escolha o PDF de novo." : "Escolha o PDF da guia.");
       if (!valor.trim()) e.valor = "Informe o valor da guia.";
       else if (!valorOk) e.valor = "Valor inválido. Use o formato 1.234,56.";
       if (!vencimento) e.vencimento = "Informe a data de vencimento.";
       setErros(e);
       if (Object.keys(e).length || !valorOk) return;
+      if (guia && trocar) {
+        const r = await trocarGuia(empresaId, competencia, guia.id, path!, { valor: valorOk, vencimento });
+        if ("erro" in r) return setErro(r.erro);
+        if (r.total > 0 && r.enviados === r.total) toast.success("Guia trocada.", { description: "O cliente recebeu um e-mail com o valor e o vencimento novos." });
+        else toast.warning("Guia trocada, mas o e-mail não saiu para todos.", { description: "A guia nova já está no portal. Avise o cliente por outro canal." });
+        return onSalvo();
+      }
       if (!mesFechado && !atual.obrigacaoId && !criaObrigacao) return setErro("Escolha a conta da obrigação (imposto a recolher) desta guia.");
       if (!mesFechado && atual.modo === "despesa" && !atual.despesaId && !criaObrigacao) return setErro("Escolha a conta da despesa ou marque “Obrigação já registrada”.");
       const r = await salvarGuia(empresaId, competencia, guia ? { guiaId: guia.id } : { path: path! }, {
@@ -235,10 +246,12 @@ function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia
   // Slot de um tipo esperado, mas o PDF parece ser de outro tipo: avisa (não troca sozinho).
   const outroTipo = slot && detectado && detectado !== tipo;
 
+  const acrescimo = guia && trocar && valorOk ? acrescimoGuia({ valor: valorOk, versoes: guia.versoes.length ? guia.versoes : [guia] }) : null;
+
   return (
     <div className="grid gap-4">
       <Erro>{erro}</Erro>
-      {!guia && (
+      {(!guia || trocar) && (
         <div className="grid gap-2">
           <Label htmlFor={id("pdf")}>PDF da guia</Label>
           <Input
@@ -266,7 +279,7 @@ function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia
           )}
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3">
+      {!trocar && <div className="grid grid-cols-2 gap-3">
         <div className="grid content-start gap-2">
           <Label htmlFor={id("tipo")}>Tipo</Label>
           <select id={id("tipo")} value={tipo} onChange={(e) => setTipo(e.target.value as TipoGuia)} className={SELECT} disabled={pendente}>
@@ -281,8 +294,8 @@ function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia
           </Label>
           <Input id={id("codigo")} value={codigo} onChange={(e) => setCodigo(e.target.value)} maxLength={20} inputMode="numeric" disabled={pendente} />
         </div>
-      </div>
-      {tipo === "outra" && (
+      </div>}
+      {tipo === "outra" && !trocar && (
         <div className="grid gap-2">
           <Label htmlFor={id("descricao")}>Nome da guia</Label>
           <Input
@@ -337,16 +350,22 @@ function GuiaForm({ empresaId, competencia, hoje, contas, mesFechado, slot, guia
           )}
         </div>
       </div>
-      <Obrigacao contas={contas} competencia={competencia} valor={valorOk} mesFechado={mesFechado} tributo={mapa?.tributo}
+      {acrescimo && Number(acrescimo.acrescimo) > 0 && (
+        <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm text-muted-foreground tabular-nums">
+          Imposto R$ {fmtValor(acrescimo.principal)} + multa e juros R$ {fmtValor(acrescimo.acrescimo)}. O imposto já lançado não muda; a multa e os
+          juros entram como despesa quando o pagamento for conciliado.
+        </p>
+      )}
+      {!trocar && !guia?.versoes.length && <Obrigacao contas={contas} competencia={competencia} valor={valorOk} mesFechado={mesFechado} tributo={mapa?.tributo}
         nota={mapa?.nota} atual={atual} criaObrigacao={criaObrigacao ? mapa?.obrigacao.criar?.nome : undefined}
-        baixada={!!guia?.obrigacao?.baixada} onChange={(p) => setEscolhida({ ...atual, ...p })} />
+        baixada={!!guia?.obrigacao?.baixada} onChange={(p) => setEscolhida({ ...atual, ...p })} />}
       <DialogFooter>
         <DialogClose render={<Button variant="outline" type="button" />} disabled={pendente}>
           Cancelar
         </DialogClose>
         <Button onClick={salvar} disabled={pendente || lendo}>
-          {guia ? <Pencil /> : <Paperclip />}
-          {pendente ? "Salvando..." : lendo ? "Lendo a guia..." : guia ? "Salvar" : "Anexar guia"}
+          {trocar ? <RefreshCw /> : guia ? <Pencil /> : <Paperclip />}
+          {pendente ? "Salvando..." : lendo ? "Lendo a guia..." : trocar ? "Trocar e avisar o cliente" : guia ? "Salvar" : "Anexar guia"}
         </Button>
       </DialogFooter>
     </div>
@@ -407,7 +426,7 @@ function Obrigacao({ contas, competencia, valor, mesFechado, tributo, nota, atua
 
 /** Diálogo de anexar/editar; fechar sem salvar apaga o PDF já enviado. */
 function GuiaDialog({ trigger, children, titulo, ...props }: Base & {
-  slot: TipoGuia | null; guia?: GuiaView; vencimentoSugerido: string; titulo: string;
+  slot: TipoGuia | null; guia?: GuiaView; trocar?: boolean; vencimentoSugerido: string; titulo: string;
   /** Botão que abre (render do DialogTrigger); `children` é o conteúdo dele. */
   trigger: React.ReactElement; children: React.ReactNode;
 }) {
@@ -433,8 +452,12 @@ function GuiaDialog({ trigger, children, titulo, ...props }: Base & {
         <DialogHeader>
           <DialogTitle>{titulo}</DialogTitle>
           <DialogDescription>
-            {props.guia
-              ? "Corrija os dados da guia. Para trocar o PDF, remova a guia e anexe de novo (antes do envio)."
+            {props.trocar
+              ? "Anexe o PDF atualizado. O cliente recebe um e-mail e passa a ver só a guia nova; a anterior fica guardada."
+              : props.guia
+              ? props.guia.enviadoEm
+                ? "Corrija os dados da guia. Se ela venceu, use “Trocar por guia atualizada”."
+                : "Corrija os dados da guia. Para trocar o PDF, remova a guia e anexe de novo."
               : `Competência de ${nomeCompetencia(props.competencia)}. A guia fica guardada aqui até você enviar ao cliente.`}
           </DialogDescription>
         </DialogHeader>
@@ -693,9 +716,23 @@ export function GuiasDoMes({ empresaId, competencia, hoje, status, esperadas, gu
         <span className="block text-sm text-muted-foreground tabular-nums">
           R$ {fmtValor(g.valor)} · vence {fmtData(g.vencimento)}
           {g.codigoReceita && <> · código {g.codigoReceita}</>}
+          {g.versoes.length > 0 && <> · atualizada (era R$ {fmtValor(g.versoes[0].valor)}, venceu {fmtData(g.versoes[0].vencimento)})</>}
         </span>
       </span>
-      <span className="flex items-center gap-1">
+      <span className="flex flex-wrap items-center gap-1">
+        {!encerrado && g.enviadoEm && !g.pagoEm && (
+          <GuiaDialog
+            {...base}
+            slot={g.tipo}
+            guia={g}
+            trocar
+            titulo={`Trocar ${rotuloGuia(g)} pela guia atualizada`}
+            trigger={<Button variant="outline" size="sm" title="Guia vencida: anexe a nova, com multa e juros." />}
+          >
+            <RefreshCw />
+            Trocar por guia atualizada
+          </GuiaDialog>
+        )}
         {g.enviadoEm && !g.pagoEm && status === "das_enviado" && <AcaoGuia empresaId={empresaId} g={g} acao="pagar" />}
         <Baixar empresaId={empresaId} guiaId={g.id} rotulo={`Baixar ${rotuloGuia(g)}`} size="icon-sm" variant="ghost" />
         {!encerrado && !g.pagoEm && (

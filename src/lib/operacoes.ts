@@ -330,7 +330,12 @@ export function lancamentosDireta(p: {
 
 // ---------- títulos sugeridos ----------
 
-export type TituloRankeavel = { contraparte: string; descricao?: string; saldo: string; vencimento: string | null; competencia: string };
+export type TituloRankeavel = { contraparte: string; descricao?: string; saldo: string; vencimento: string | null; competencia: string;
+  /** Multa e juros já conhecidos (guia atualizada): o pagamento esperado é saldo + acréscimo. */
+  acrescimo?: string;
+};
+/** Quanto o banco deve pagar para quitar o título, em centavos. */
+export const esperadoNoBanco = (t: Pick<TituloRankeavel, "saldo" | "acrescimo">) => cents(t.saldo) + cents(t.acrescimo ?? "0");
 /** Memo de pagamento de guia de imposto (DAS, DARF, "RECEITA FED"...). */
 export const MEMO_IMPOSTO = /\b(das|darf|receita fed\w*|simples nacional|pgdas\w*|dctfweb|sefaz|tributos?)\b/i;
 const tokens = (s: string) => new Set(norm(s).split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
@@ -352,7 +357,7 @@ export function rankearTitulos<T extends TituloRankeavel>(ts: T[], alvo: { valor
   const v = Math.abs(cents(alvo.valor));
   return ts
     .map((t) => {
-      const s = cents(t.saldo);
+      const s = esperadoNoBanco(t);
       const exato = s === v;
       const nome = Math.max(similaridadeNome(t.contraparte, alvo.memo), t.descricao ? similaridadeNome(t.descricao, alvo.memo) : 0);
       const score = (exato ? 0 : 10 + Math.min(Math.abs(s - v) / Math.max(v, 1), 5) * 3)

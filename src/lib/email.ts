@@ -283,12 +283,16 @@ export function emailGuiaPaga({ empresa, competencia, guia, faltam, quem, quando
 }
 
 /** Para o cliente: guias do mês disponíveis no portal. `extra` = guia enviada depois do primeiro envio. */
-export function emailGuiasDisponiveis({ empresa, competencia, guias, extra = false, link }: {
+export function emailGuiasDisponiveis({ empresa, competencia, guias, extra = false, atualizada = false, link }: {
   empresa: string; competencia: string; guias: GuiaEmail[]; extra?: boolean; link: string;
+  /** Guia vencida trocada pela atualizada (uma só): a anterior não vale mais. */
+  atualizada?: boolean;
 }) {
   const [g] = guias;
   const varias = guias.length > 1;
-  const abertura = extra
+  const abertura = atualizada
+    ? `O contador atualizou o seu <b>${esc(g.nome)}</b> de <b>${esc(competencia)}</b>, com valor e vencimento novos. Use só esta guia: a anterior não vale mais.`
+    : extra
     ? `O contador enviou ${umaOuVarias(guias, "mais uma guia", `mais ${guias.length} guias`)} de <b>${esc(competencia)}</b>. Já está no portal.`
     : `O contador concluiu o mês de <b>${esc(competencia)}</b>. ${umaOuVarias(guias, "A guia já está", `As ${guias.length} guias já estão`)} no portal.`;
   const fim = `Baixe ${umaOuVarias(guias, "a guia", "cada guia")}, pague até o vencimento e clique em <b>Já paguei</b> no portal para avisar o contador.`;
@@ -297,7 +301,7 @@ export function emailGuiasDisponiveis({ empresa, competencia, guias, extra = fal
     previa: varias
       ? `${guias.length} guias, total de ${brl(somaGuias(guias))}. A primeira vence em ${dataBR(g.vencimento)}.`
       : `${brl(g.valor)} com vencimento em ${dataBR(g.vencimento)}. A guia já está no portal.`,
-    titulo: extra ? "Nova guia disponível" : umaOuVarias(guias, `Seu ${g.nome} está pronto`, "Suas guias estão prontas"),
+    titulo: atualizada ? `${g.nome} atualizado` : extra ? "Nova guia disponível" : umaOuVarias(guias, `Seu ${g.nome} está pronto`, "Suas guias estão prontas"),
     antes: [abertura],
     destaque: destaqueGuias(guias, competencia, "Total do mês"),
     depois: [fim],
@@ -308,7 +312,7 @@ export function emailGuiasDisponiveis({ empresa, competencia, guias, extra = fal
     assunto: comMarca(
       varias
         ? `Suas guias de ${mesDe(competencia)} estão disponíveis: ${guias.length} guias, ${brl(somaGuias(guias))}`
-        : `${extra ? "Nova guia: " : "Seu "}${g.nome} de ${mesDe(competencia)}${extra ? "" : " está disponível"}: ${brl(g.valor)}, vence ${diaMes(g.vencimento)}`,
+        : `${atualizada ? "Guia atualizada: " : extra ? "Nova guia: " : "Seu "}${g.nome} de ${mesDe(competencia)}${extra || atualizada ? "" : " está disponível"}: ${brl(g.valor)}, vence ${diaMes(g.vencimento)}`,
     ),
     html,
     texto: corpoTexto(abertura.replace(/<\/?b>/g, ""), textoGuias(guias), `${fim.replace(/<\/?b>/g, "")}\n${link}`),

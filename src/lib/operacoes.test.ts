@@ -138,3 +138,11 @@ describe("rankearTitulos", () => {
     expect(r[0]).toMatchObject({ contraparte: "A", exato: true });
   });
 });
+
+describe("rankearTitulos com guia atualizada", () => {
+  it("pagamento de imposto + multa e juros é valor exato", () => {
+    const [r] = rankearTitulos([{ contraparte: "Simples", saldo: "2818.87", acrescimo: "83.23", vencimento: "2026-12-30", competencia: "2026-11-30" }],
+      { valor: "-2902.10", data: "2026-12-29", memo: "DAS" });
+    expect(r.exato).toBe(true);
+  });
+});

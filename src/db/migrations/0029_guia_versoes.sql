@@ -1,0 +1,1 @@
+ALTER TABLE "guias" ADD COLUMN "versoes" jsonb DEFAULT '[]'::jsonb NOT NULL;

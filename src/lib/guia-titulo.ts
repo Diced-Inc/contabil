@@ -134,6 +134,15 @@ export async function atualizarTituloDaGuia(tx: Tx, p: {
   return {};
 }
 
+/** Guia trocada pela atualizada: o título só muda de vencimento (valor e lançamento seguem os do imposto original). */
+export async function vencimentoTituloDaGuia(tx: Tx, g: { id: string; vencimento: string }) {
+  const t = await tituloDaGuia(tx, g.id);
+  if (!t || t.status === "cancelado") return;
+  const [b] = await tx.select({ id: baixas.id }).from(baixas).where(eq(baixas.tituloId, t.id)).limit(1);
+  if (b) throw new Error("O pagamento desta guia já foi conciliado: desfaça a baixa antes de trocar a guia");
+  await tx.update(titulos).set({ vencimento: g.vencimento }).where(eq(titulos.id, t.id));
+}
+
 /** Guia removida: cancela o título (estorno no mês da competência, que precisa estar aberto). */
 export async function cancelarTituloDaGuia(tx: Tx, empresaId: string, guiaId: string, usuarioId?: string | null) {
   const t = await tituloDaGuia(tx, guiaId);
